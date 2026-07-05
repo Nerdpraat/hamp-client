@@ -1,4 +1,4 @@
-"""Config flow for Nerdpraat Telemetry."""
+"""Config flow for HA Multiplayer Client."""
 from __future__ import annotations
 
 import asyncio
@@ -136,8 +136,8 @@ def _append_energy_stat(item, sensors: list[str], key: str) -> None:
         sensors.append(value)
 
 
-class NerdpraatTelemetryConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Nerdpraat Telemetry config flow."""
+class HAMultiplayerClientConfigFlow(ConfigFlow, domain=DOMAIN):
+    """HA Multiplayer Client config flow."""
 
     VERSION = 1
     user_input: dict[str, Any] = {}
@@ -217,10 +217,10 @@ class NerdpraatTelemetryConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlowWithConfigEntry:
         """Get the options flow for this handler."""
-        return NerdpraatTelemetryOptionsFlowHandler(config_entry)
+        return HAMultiplayerClientOptionsFlowHandler(config_entry)
 
 
-class NerdpraatTelemetryOptionsFlowHandler(OptionsFlowWithConfigEntry):
+class HAMultiplayerClientOptionsFlowHandler(OptionsFlowWithConfigEntry):
     """Handles options flow for the component."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:

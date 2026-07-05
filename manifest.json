@@ -1,9 +1,9 @@
 {
-  "domain": "nerdpraat_telemetry",
-  "name": "Nerdpraat Telemetry",
+  "domain": "ha_multiplayer_client",
+  "name": "HA Multiplayer Client",
   "config_flow": true,
-  "documentation": "https://github.com/home-assistant/example-custom-config/blob/master/README.md",
-  "issue_tracker": "https://github.com/home-assistant/example-custom-config/issues",
+  "documentation": "https://github.com/home-assistant/core/dev/doc/integrating/custom_integration.md",
+  "issue_tracker": "https://github.com/home-assistant/core/issues",
   "codeowners": [],
   "requirements": ["websockets>=12.0"],
   "iot_class": "cloud_push",

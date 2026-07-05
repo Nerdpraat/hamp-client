@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Nerdpraat Telemetry: Server Configuration",
-        "description": "Enter the connection details for your Nerdpraat Telemetry server.",
+        "title": "HA Multiplayer Client: Server Configuration",
+        "description": "Enter the connection details for your HA Multiplayer Client server.",
         "data": {
           "url": "Server URL",
           "api_key": "API Key",
@@ -11,7 +11,7 @@
         }
       },
       "entities": {
-        "title": "Nerdpraat Telemetry: Entity Selection",
+        "title": "HA Multiplayer Client: Entity Selection",
         "description": "Select the power and energy sensors you want to send to the server. It is recommended to select entities with 'W' or 'kW' units.",
         "data": {
           "entities": "Entities to Monitor",
@@ -31,7 +31,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Nerdpraat Telemetry: Reconfigure",
+        "title": "HA Multiplayer Client: Reconfigure",
         "description": "Modify the entities to monitor and the update interval.",
         "data": {
           "entities": "Entities to Monitor",

@@ -1,6 +1,6 @@
-"""Constants for the Nerdpraat Telemetry integration."""
+"""Constants for the HA Multiplayer Client integration."""
 
-DOMAIN = "nerdpraat_telemetry"
+DOMAIN = "ha_multiplayer_client"
 
 CONF_URL = "url"
 CONF_API_KEY = "api_key"

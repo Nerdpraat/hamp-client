@@ -1,4 +1,4 @@
-"""The Nerdpraat Telemetry integration."""
+"""The HA Multiplayer Client integration."""
 from __future__ import annotations
 
 import asyncio
@@ -29,9 +29,9 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up Nerdpraat Telemetry from a config entry."""
+    """Set up HA Multiplayer Client from a config entry."""
     _LOGGER.debug("Setting up entry %s for %s", entry.entry_id, DOMAIN)
-    manager = NerdpraatTelemetryManager(hass, entry)
+    manager = HAMultiplayerClientManager(hass, entry)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager
 
@@ -40,7 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await manager.start()
     except Exception as e:
-        _LOGGER.exception("Failed to start Nerdpraat Telemetry manager: %s", e)
+        _LOGGER.exception("Failed to start HA Multiplayer Client manager: %s", e)
         return False
 
     return True
@@ -59,7 +59,7 @@ async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.async_create_task(manager.start())
 
 
-class NerdpraatTelemetryManager:
+class HAMultiplayerClientManager:
     """Manages the WebSocket connection and data sending."""
 
     def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry):
@@ -96,7 +96,7 @@ class NerdpraatTelemetryManager:
         if self._ws_task and not self._ws_task.done():
             self._ws_task.cancel()
             await self._ws_task
-        _LOGGER.info("Nerdpraat Telemetry manager stopped.")
+        _LOGGER.info("HA Multiplayer Client manager stopped.")
 
     async def _collect_and_queue_data(self, now=None):
         """Collect data from entities and put it in the queue."""
@@ -142,7 +142,7 @@ class NerdpraatTelemetryManager:
         while not self.hass.is_stopping:
             try:
                 async with websockets.connect(uri, ssl=ssl_context) as websocket:
-                    _LOGGER.info("Connected to Nerdpraat Telemetry server")
+                    _LOGGER.info("Connected to HA Multiplayer Client server")
                     try:
                         async with asyncio.timeout(10):
                             message = await websocket.recv()
