@@ -1,0 +1,11 @@
+{
+  "domain": "nerdpraat_telemetry",
+  "name": "Nerdpraat Telemetry",
+  "config_flow": true,
+  "documentation": "https://github.com/home-assistant/example-custom-config/blob/master/README.md",
+  "issue_tracker": "https://github.com/home-assistant/example-custom-config/issues",
+  "codeowners": [],
+  "requirements": ["websockets>=12.0"],
+  "iot_class": "cloud_push",
+  "version": "1.0.0"
+}

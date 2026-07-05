@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nerdpraat Telemetry: Server Configuration",
+        "description": "Enter the connection details for your Nerdpraat Telemetry server.",
+        "data": {
+          "url": "Server URL",
+          "api_key": "API Key",
+          "site_id": "Site ID"
+        }
+      },
+      "entities": {
+        "title": "Nerdpraat Telemetry: Entity Selection",
+        "description": "Select the power and energy sensors you want to send to the server. It is recommended to select entities with 'W' or 'kW' units.",
+        "data": {
+          "entities": "Entities to Monitor",
+          "update_interval": "Update Interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the server. Please check the host and port.",
+      "invalid_auth": "Invalid API key. Please check your site API key.",
+      "unknown": "An unknown error occurred."
+    },
+    "abort": {
+      "already_configured": "This server is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Nerdpraat Telemetry: Reconfigure",
+        "description": "Modify the entities to monitor and the update interval.",
+        "data": {
+          "entities": "Entities to Monitor",
+          "update_interval": "Update Interval (seconds)"
+        }
+      }
+    }
+  }
+}
