@@ -24,9 +24,7 @@ This is a Home Assistant custom integration that collects sensor data from your 
 
 ## Requirements
 
-- Home Assistant 2023.x or later
-- Python 3.11+
-- `websockets>=12.0` (automatically installed)
+You need to have an instance of the `hamp-server` running somewhere that the client can connect to. The `hamp-server` can be found here: https://github.com/Nerdpraat/hamp-server
 
 ## Configuration
 
