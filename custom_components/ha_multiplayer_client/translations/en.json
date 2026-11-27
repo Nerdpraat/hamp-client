@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HA Multiplayer Client: Server Configuration",
-        "description": "Enter the connection details for your HA Multiplayer Client server.",
+        "description": "Enter the server WebSocket URL and API key. The connection is verified against the server before continuing.",
         "data": {
           "url": "Server URL",
           "api_key": "API Key"
@@ -39,23 +39,20 @@
       },
       "configure_device": {
         "title": "{device_name}",
-        "description": "{device_description}\n\nSelect the entity for each sensor. All fields are optional.\n\n{sensors_info}",
+        "description": "{device_description}\n\nSelect the entity for each sensor. All fields are optional. A device without sensors is saved but not sent to the server.\n\n{sensors_info}",
         "data": {
           "name": "Instance name (optional)"
-        }
-      },
-      "finish": {
-        "title": "HA Multiplayer Client: Settings",
-        "description": "Set how often data is sent to the server.",
-        "data": {
-          "update_interval": "Update Interval (seconds)"
         }
       }
     },
     "error": {
-      "cannot_connect": "Failed to connect to the server. Please check the URL.",
-      "invalid_auth": "Invalid API key. Please check your API key.",
+      "cannot_connect": "Failed to connect to the server. Check the URL and that the server is running.",
+      "invalid_auth": "Invalid API key. Check the key for this site.",
+      "unsupported_version": "The server does not support protocol version 2.",
       "unknown": "An unknown error occurred."
+    },
+    "abort": {
+      "already_configured": "This server is already configured."
     }
   },
   "options": {
@@ -90,22 +87,16 @@
       },
       "configure_device": {
         "title": "{device_name}",
-        "description": "{device_description}\n\nSelect the entity for each sensor. All fields are optional.\n\n{sensors_info}",
+        "description": "{device_description}\n\nSelect the entity for each sensor. All fields are optional. A device without sensors is saved but not sent to the server.\n\n{sensors_info}",
         "data": {
           "name": "Instance name (optional)"
-        }
-      },
-      "finish": {
-        "title": "HA Multiplayer Client: Settings",
-        "description": "Set how often data is sent to the server.",
-        "data": {
-          "update_interval": "Update Interval (seconds)"
         }
       }
     },
     "abort": {
-      "cannot_connect": "Failed to connect to the server. Please check the URL.",
-      "invalid_auth": "Invalid API key. Please check your API key."
+      "cannot_connect": "Failed to connect to the server. Check the URL and that the server is running.",
+      "invalid_auth": "Invalid API key. Check the key for this site.",
+      "unsupported_version": "The server does not support protocol version 2."
     }
   }
 }

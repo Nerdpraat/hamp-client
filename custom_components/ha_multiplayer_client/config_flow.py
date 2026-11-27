@@ -14,21 +14,24 @@ from homeassistant.config_entries import (
 from homeassistant.data_entry_flow import FlowResult
 import homeassistant.helpers.selector as selector
 
-from .api import CannotConnect, InvalidAuth, async_fetch_devices
+from .api import (
+    CannotConnect,
+    InvalidAuth,
+    UnsupportedVersion,
+    async_probe_server,
+    normalize_url,
+)
 from .const import (
     DOMAIN,
     CONF_URL,
     CONF_API_KEY,
     CONF_DEVICES,
-    CONF_UPDATE_INTERVAL,
-    DEFAULT_URL,
-    DEFAULT_API_KEY,
-    DEFAULT_UPDATE_INTERVAL,
+    DEFAULT_TITLE,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
-DEFAULT_TITLE = "HA Multiplayer Client"
+_REQUIRED_TEXT = vol.All(str, vol.Length(min=1))
 
 
 def _optional(key: str, value: Any) -> vol.Optional:
@@ -43,7 +46,6 @@ class DeviceManagementMixin:
 
     _catalog: list[dict[str, Any]]
     _devices: list[dict[str, Any]]
-    _update_interval: int
     _device_type: str | None
     _editing_id: str | None
 
@@ -78,7 +80,9 @@ class DeviceManagementMixin:
 
     async def async_step_device_menu(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Show the device management menu."""
-        options = ["add_device"]
+        options: list[str] = []
+        if self._catalog:
+            options.append("add_device")
         if any(self._catalog_entry(d["device_type"]) for d in self._devices):
             options.append("edit_device")
         if self._devices:
@@ -88,6 +92,8 @@ class DeviceManagementMixin:
 
     async def async_step_add_device(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Pick a device type to add."""
+        if not self._catalog:
+            return await self.async_step_device_menu()
         if user_input is not None:
             self._device_type = user_input["device_type"]
             self._editing_id = None
@@ -162,11 +168,12 @@ class DeviceManagementMixin:
 
         existing = record["sensors"] if record else {}
         schema: dict[Any, Any] = {
-            _optional("name", record["name"] if record else None): str,
+            _optional("name", record["name"] if record else None): vol.All(str, vol.Length(max=80)),
         }
         for sensor in catalog["sensors"]:
+            sensor_selector = sensor.get("selector", {})
             schema[_optional(sensor["id"], existing.get(sensor["id"]))] = selector.EntitySelector(
-                selector.EntitySelectorConfig(**sensor["selector"])
+                selector.EntitySelectorConfig(**sensor_selector)
             )
 
         sensors_info = "\n".join(
@@ -183,19 +190,11 @@ class DeviceManagementMixin:
         )
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        """Set the update interval and save."""
-        if user_input is not None:
-            return await self._async_save(user_input[CONF_UPDATE_INTERVAL])
+        """Save the configuration."""
+        return await self._async_save()
 
-        return self.async_show_form(
-            step_id="finish",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_UPDATE_INTERVAL, default=self._update_interval): int}
-            ),
-        )
-
-    async def _async_save(self, update_interval: int) -> FlowResult:
-        """Persist the devices and update interval."""
+    async def _async_save(self) -> FlowResult:
+        """Persist the devices."""
         raise NotImplementedError
 
 
@@ -206,49 +205,54 @@ class HAMultiplayerClientConfigFlow(DeviceManagementMixin, ConfigFlow, domain=DO
 
     _url: str
     _api_key: str
+    _site_name: str
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Handle a flow initiated by the user."""
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                self._catalog = await async_fetch_devices(
-                    self.hass, user_input[CONF_URL], user_input[CONF_API_KEY]
-                )
+                url = normalize_url(user_input[CONF_URL])
+                api_key = user_input[CONF_API_KEY].strip()
+                hello = await async_probe_server(url, api_key)
             except InvalidAuth:
                 errors["base"] = "invalid_auth"
+            except UnsupportedVersion:
+                errors["base"] = "unsupported_version"
             except CannotConnect:
                 errors["base"] = "cannot_connect"
             except Exception:
-                _LOGGER.exception("Unexpected error fetching devices")
+                _LOGGER.exception("Unexpected error validating the server")
                 errors["base"] = "unknown"
             else:
-                self._url = user_input[CONF_URL]
-                self._api_key = user_input[CONF_API_KEY]
+                await self.async_set_unique_id(url)
+                self._abort_if_unique_id_configured()
+                self._url = url
+                self._api_key = api_key
+                self._site_name = hello.get("site", {}).get("name", "")
+                self._catalog = hello["devices"]
                 self._devices = []
-                self._update_interval = DEFAULT_UPDATE_INTERVAL
                 return await self.async_step_device_menu()
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_URL, default=DEFAULT_URL): str,
-                    vol.Required(CONF_API_KEY, default=DEFAULT_API_KEY): str,
+                    vol.Required(CONF_URL): _REQUIRED_TEXT,
+                    vol.Required(CONF_API_KEY): _REQUIRED_TEXT,
                 }
             ),
             errors=errors,
         )
 
-    async def _async_save(self, update_interval: int) -> FlowResult:
+    async def _async_save(self) -> FlowResult:
         """Create the config entry."""
         return self.async_create_entry(
-            title=DEFAULT_TITLE,
+            title=self._site_name or DEFAULT_TITLE,
             data={
                 CONF_URL: self._url,
                 CONF_API_KEY: self._api_key,
                 CONF_DEVICES: self._devices,
-                CONF_UPDATE_INTERVAL: update_interval,
             },
         )
 
@@ -262,24 +266,32 @@ class HAMultiplayerClientOptionsFlowHandler(DeviceManagementMixin, OptionsFlowWi
     """Handles options flow for the component."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        """Fetch the latest catalog and open the device menu."""
+        """Refresh the catalogue over the live socket and open the device menu."""
+        manager = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
         try:
-            self._catalog = await async_fetch_devices(
-                self.hass, self.config_entry.data[CONF_URL], self.config_entry.data[CONF_API_KEY]
-            )
+            if manager is not None:
+                catalog = await manager.async_refresh_catalog()
+            else:
+                hello = await async_probe_server(
+                    self.config_entry.data[CONF_URL],
+                    self.config_entry.data[CONF_API_KEY],
+                )
+                catalog = hello["devices"]
         except InvalidAuth:
             return self.async_abort(reason="invalid_auth")
+        except UnsupportedVersion:
+            return self.async_abort(reason="unsupported_version")
         except CannotConnect:
             return self.async_abort(reason="cannot_connect")
 
         data = {**self.config_entry.data, **self.config_entry.options}
+        self._catalog = catalog
         self._devices = list(data.get(CONF_DEVICES, []))
-        self._update_interval = data.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
         return await self.async_step_device_menu()
 
-    async def _async_save(self, update_interval: int) -> FlowResult:
-        """Store the devices and update interval as options."""
+    async def _async_save(self) -> FlowResult:
+        """Store the devices as options."""
         return self.async_create_entry(
             title="",
-            data={CONF_DEVICES: self._devices, CONF_UPDATE_INTERVAL: update_interval},
+            data={CONF_DEVICES: self._devices},
         )

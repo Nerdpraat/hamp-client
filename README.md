@@ -1,120 +1,156 @@
 # HA Multiplayer Client
 
-Custom integration for sending sensor data to Home Assistant Multiplayer.
+Home Assistant custom integration that pushes selected device readings to an
+Energy Hub / HA Multiplayer server over the version 2 WebSocket ingest protocol.
 
 ## About
 
-This is a Home Assistant custom integration that collects sensor data from your Home Assistant instance and sends it via WebSocket to an HA Multiplayer server. It's designed to work with the [Home Assistant Multiplayer](https://www.home-assistant.io/multiplayer/) feature for sharing sensor data across installations.
+The client connects to `/ws/ingest`, authenticates with a site API key, receives
+the server's device catalogue in the `hello` message, declares the configured
+device instances with `config`, and then sends readings as `states`.
+
+The protocol is documented in
+[`docs/protocol.md`](custom_components/ha_multiplayer_client/docs/protocol.md),
+with JSON schemas and example conversations under `docs/protocol/`.
 
 ## Installation
 
-### HACS (Recommended)
+### HACS
 
-1. Add this integration to HACS as a custom integration.
-2. Search for "HA Multiplayer Client" in the integrations list.
-3. Install it.
+1. Add this repository to HACS as a custom integration.
+2. Search for "HA Multiplayer Client".
+3. Install it and restart Home Assistant.
 
-### Manual Installation
+### Manual
 
-1. Download the integration files.
-2. Extract the contents to your `custom_components` folder:
-   ```
-   <config>/custom_components/ha_multiplayer_client/
-   ```
+Copy the `custom_components/ha_multiplayer_client` folder (including `docs/`)
+into your Home Assistant `config/custom_components/` directory, then restart.
 
 ## Requirements
 
-You need to have an instance of the `hamp-server` running somewhere that the client can connect to. The `hamp-server` can be found here: https://github.com/Nerdpraat/hamp-server
+- A server speaking protocol version 2 on `ws://` or `wss://.../ws/ingest`.
+- A site API key from the server's `auth.yaml`.
+- Home Assistant with the `websockets` requirement installed by the integration.
 
 ## Configuration
 
-### Via UI
+1. Go to **Settings > Devices & Services > Integrations**.
+2. Click **Add Integration** and search for "HA Multiplayer Client".
+3. Enter:
+   - **Server URL**: `ws://host:port/ws/ingest` or
+     `wss://host/ws/ingest`. If the path is empty or `/`, `/ws/ingest` is
+     appended automatically.
+   - **API Key**: the site key. It is sent as
+     `Authorization: Bearer <key>` on the WebSocket handshake.
+4. The integration opens the socket and requires a valid version 2 `hello`
+   before continuing. A wrong URL, unreachable server, rejected key, or
+   unsupported protocol version keeps you on the form with an error.
 
-1. Go to **Settings > Devices & Services > Integrations**
-2. Click **Add Integration**
-3. Search for "HA Multiplayer Client"
-4. Enter the following configuration:
-   - **Server URL**: The WebSocket URL of your HA Multiplayer server
-   - **API Key**: Your site's API key
-   - **Site ID**: Your site identifier
-   - **Entities to Monitor**: Select the sensors you want to send (power/energy sensors recommended)
-   - **Update Interval**: How often to send data (default: 10 seconds)
+There is no Site ID field and no separate `devices.yaml` fetch. The device
+catalogue comes from the server's `hello` message.
 
-### Configuration Entry Options
+## Devices
 
-After installation, you can modify:
-- **Entities**: Add or remove sensors to monitor
-- **Update Interval**: Change how frequently data is sent
+The device menu is empty on first setup. Add each instance you want to share.
 
-### Auto-discovery of Energy Dashboard Sensors
+- Pick a device type from the server catalogue.
+- Add multiple instances of the same type.
+- Give each instance an optional name; a numbered default is generated.
+- Select an entity for any sensor slot. Every sensor field is optional.
+- A device with no selected sensors is saved in the config entry but omitted
+  from the outgoing `config`, so the server never receives an invalid instance.
+- Edit or remove instances at any time from the same menu.
 
-The integration automatically detects sensors configured in your Home Assistant Energy Dashboard and pre-populates them during setup.
+Saved structure:
 
-## Features
+```json
+{
+  "devices": [
+    {
+      "instance_id": "watermeter_1",
+      "device_type": "watermeter",
+      "name": "Water Meter (Main)",
+      "sensors": {"consumption": "sensor.main_water_meter"}
+    }
+  ]
+}
+```
 
-- **Automatic Reconnection**: Reconnects to the server if the connection drops
-- **Energy Dashboard Integration**: Auto-detects energy sensors from your Energy Dashboard
-- **Configurable Update Interval**: Adjust how often data is sent
-- **Options Flow**: Modify settings after initial setup
+## Options Flow
 
-## Supported Entities
+Opening the options menu reconnects the live client once, reads the fresh
+`hello` catalogue, and then shows the device menu. The brief reconnect avoids
+opening a second socket, which the server would treat as a replacement and
+close with code `4000`.
 
-- Power sensors (W, kW)
-- Energy sensors (Wh, kWh)
-- Any numeric sensor with a unit of measurement
+The menu supports add, edit, remove, and finish. The catalogue cannot be
+fetched over HTTP; it only exists in the WebSocket `hello`.
+
+## Updates
+
+There is no update interval setting and no polling loop.
+
+- Readings are sent whenever a configured entity changes.
+- Each change is sent immediately as a `states` item with key
+  `<instance_id>.<sensor_id>`.
+- Values are converted to the unit the server expects for that sensor
+  (for example kW to W, or Wh to kWh).
+- After a reconnect, the client resends `config` and then the current value of
+  every configured key.
+- The latest values are also resent once per minute so charts have no gaps.
+- Non-numeric, `unknown`, `unavailable`, and non-finite states are skipped.
+
+## Connection behaviour
+
+- Authentication uses the bearer header, never a query parameter.
+- Reconnects use exponential backoff from 1 s to 60 s with jitter.
+- A server close code `4000` (another client replaced this one) waits at least
+  60 s.
+- An invalid API key is retried no faster than every 5 minutes.
+- Server `ack`, `error`, and `ping` messages are handled; `ping` receives a
+  `pong`.
+- If the server reports unknown state keys, `config` is resent at most once per
+  30 s.
 
 ## Troubleshooting
 
-### Cannot Connect
+### Cannot connect
 
-Ensure:
-- The server URL is correct and accessible
-- Your firewall allows WebSocket connections
-- The server is running and accepting connections
+- Check the URL scheme is `ws://` or `wss://`.
+- Check the server is reachable and the WebSocket endpoint is `/ws/ingest`.
+- Check a firewall or reverse proxy is not blocking the upgrade.
 
-### Invalid API Key
+### Invalid API key
 
-Verify your API key matches the one configured on the server.
+- Confirm the key matches the site's entry in the server `auth.yaml`.
+- The key is validated during setup and whenever Options reconnects.
 
-### No Data Sent
+### Unsupported version
 
-Check that:
-- Selected entities are reporting values
-- Update interval is not too long
-- Server received the connection (check server logs)
+The server must speak protocol version 2. See `docs/protocol.md`.
+
+### No data sent
+
+- Confirm at least one sensor is selected for the device.
+- Confirm the entity reports a numeric state.
+- Check the server logs for `invalid_config`, `unknown_keys`, or rejected
+  readings.
 
 ## Development
 
-### Setup Development Environment
-
 ```bash
-# Create a virtual environment
 python -m venv .venv
 source .venv/bin/activate
-
-# Install dependencies
 pip install websockets voluptuous
-
-# Run tests
-pytest tests/
 ```
 
-### Running the Integration
+Run the focused protocol checks with the Home Assistant test environment:
 
-This integration is designed to run within Home Assistant. For development:
-
-1. Place the integration in your `custom_components` folder
-2. Restart Home Assistant
-3. Configure via the UI
+```bash
+PYTHONPATH=. pytest tests/
+```
 
 ## License
 
-Apache License 2.0 - see [LICENSE](LICENSE) for details.
-
-## Contributing
-
-Contributions are welcome! Please submit pull requests to the main branch.
-
-## Support
-
-For issues and feature requests, please use the project's issue tracker.
+Apache License 2.0 - see [LICENSE](custom_components/ha_multiplayer_client/LICENSE)
+for details.
