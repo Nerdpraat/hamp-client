@@ -6,38 +6,106 @@
         "description": "Enter the connection details for your HA Multiplayer Client server.",
         "data": {
           "url": "Server URL",
-          "api_key": "API Key",
-          "site_id": "Site ID"
+          "api_key": "API Key"
         }
       },
-      "entities": {
-        "title": "HA Multiplayer Client: Entity Selection",
-        "description": "Select the power and energy sensors you want to send to the server. It is recommended to select entities with 'W' or 'kW' units.",
+      "device_menu": {
+        "title": "HA Multiplayer Client: Devices",
+        "description": "Add the devices you want to share. Edit or remove existing devices, then choose Finish to save.",
+        "menu_options": {
+          "add_device": "Add a device",
+          "edit_device": "Edit a device",
+          "remove_device": "Remove a device",
+          "finish": "Finish and save"
+        }
+      },
+      "add_device": {
+        "title": "Add a device",
         "data": {
-          "entities": "Entities to Monitor",
+          "device_type": "Device type"
+        }
+      },
+      "edit_device": {
+        "title": "Edit a device",
+        "data": {
+          "instance_id": "Device"
+        }
+      },
+      "remove_device": {
+        "title": "Remove a device",
+        "data": {
+          "instance_id": "Device"
+        }
+      },
+      "configure_device": {
+        "title": "{device_name}",
+        "description": "{device_description}\n\nSelect the entity for each sensor. All fields are optional.\n\n{sensors_info}",
+        "data": {
+          "name": "Instance name (optional)"
+        }
+      },
+      "finish": {
+        "title": "HA Multiplayer Client: Settings",
+        "description": "Set how often data is sent to the server.",
+        "data": {
           "update_interval": "Update Interval (seconds)"
         }
       }
     },
     "error": {
-      "cannot_connect": "Failed to connect to the server. Please check the host and port.",
-      "invalid_auth": "Invalid API key. Please check your site API key.",
+      "cannot_connect": "Failed to connect to the server. Please check the URL.",
+      "invalid_auth": "Invalid API key. Please check your API key.",
       "unknown": "An unknown error occurred."
-    },
-    "abort": {
-      "already_configured": "This server is already configured."
     }
   },
   "options": {
     "step": {
-      "init": {
-        "title": "HA Multiplayer Client: Reconfigure",
-        "description": "Modify the entities to monitor and the update interval.",
+      "device_menu": {
+        "title": "HA Multiplayer Client: Devices",
+        "description": "Add, edit, or remove devices, then choose Finish to save.",
+        "menu_options": {
+          "add_device": "Add a device",
+          "edit_device": "Edit a device",
+          "remove_device": "Remove a device",
+          "finish": "Finish and save"
+        }
+      },
+      "add_device": {
+        "title": "Add a device",
         "data": {
-          "entities": "Entities to Monitor",
+          "device_type": "Device type"
+        }
+      },
+      "edit_device": {
+        "title": "Edit a device",
+        "data": {
+          "instance_id": "Device"
+        }
+      },
+      "remove_device": {
+        "title": "Remove a device",
+        "data": {
+          "instance_id": "Device"
+        }
+      },
+      "configure_device": {
+        "title": "{device_name}",
+        "description": "{device_description}\n\nSelect the entity for each sensor. All fields are optional.\n\n{sensors_info}",
+        "data": {
+          "name": "Instance name (optional)"
+        }
+      },
+      "finish": {
+        "title": "HA Multiplayer Client: Settings",
+        "description": "Set how often data is sent to the server.",
+        "data": {
           "update_interval": "Update Interval (seconds)"
         }
       }
+    },
+    "abort": {
+      "cannot_connect": "Failed to connect to the server. Please check the URL.",
+      "invalid_auth": "Invalid API key. Please check your API key."
     }
   }
 }

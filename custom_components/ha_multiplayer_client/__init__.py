@@ -17,11 +17,11 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, Event, State
 from homeassistant.helpers.event import async_track_time_interval
 
+from .api import async_publish_readings
 from .const import (
     DOMAIN,
     CONF_URL,
-    CONF_SITE_ID,
-    CONF_ENTITIES,
+    CONF_DEVICES,
     CONF_UPDATE_INTERVAL,
 )
 
@@ -100,7 +100,14 @@ class HAMultiplayerClientManager:
 
     async def _collect_and_queue_data(self, now=None):
         """Collect data from entities and put it in the queue."""
-        entities = self._conf.get(CONF_ENTITIES, [])
+        entities = list(
+            dict.fromkeys(
+                eid
+                for device in self._conf.get(CONF_DEVICES, [])
+                for eid in device.get("sensors", {}).values()
+                if eid
+            )
+        )
         readings = []
         for entity_id in entities:
             state: State | None = self.hass.states.get(entity_id)
@@ -128,7 +135,6 @@ class HAMultiplayerClientManager:
         """The main WebSocket client loop."""
         url = self._conf[CONF_URL]
         api_key = self._conf[CONF_API_KEY]
-        site_id = self._conf[CONF_SITE_ID]
 
         if '?' in url:
             uri = f"{url}&api_key={api_key}"
@@ -161,11 +167,10 @@ class HAMultiplayerClientManager:
                         readings_batch = await self._data_queue.get()
                         payload = {
                             "type": "readings",
-                            "site_id": site_id,
                             "readings": readings_batch,
                         }
-                        await websocket.send(json.dumps(payload))
-                        _LOGGER.debug("Sent %d readings for site %s", len(readings_batch), site_id)
+                        await async_publish_readings(self.hass, payload)
+                        _LOGGER.debug("Sent %d readings", len(readings_batch))
 
             except websockets.exceptions.ConnectionClosedError:
                 _LOGGER.warning("Connection to server closed. Reconnecting in 10 seconds...")
