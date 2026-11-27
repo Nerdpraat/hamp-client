@@ -6,12 +6,14 @@ import copy
 import json
 import logging
 import random
+import time
+from types import MappingProxyType
 from typing import Any
 
 import websockets
 from websockets import exceptions as ws_exceptions
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import (
     CONF_API_KEY,
     EVENT_HOMEASSISTANT_STOP,
@@ -38,6 +40,42 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if entry.version != 1:
+        return False
+
+    data = dict(entry.data)
+    options = dict(entry.options)
+    devices = options.pop(CONF_DEVICES, data.get(CONF_DEVICES, []))
+    data.pop(CONF_DEVICES, None)
+    instance_ids = {device["instance_id"] for device in devices}
+    if len(instance_ids) != len(devices):
+        _LOGGER.error("Cannot migrate device mappings with duplicate instance IDs")
+        return False
+
+    migrated = {subentry.unique_id: subentry for subentry in entry.subentries.values()}
+    for device in devices:
+        instance_id = device["instance_id"]
+        if previous := migrated.get(instance_id):
+            if previous.subentry_type != "device" or previous.data != device:
+                _LOGGER.error("Cannot migrate device mappings with conflicting instance IDs")
+                return False
+            continue
+        if not hass.config_entries.async_add_subentry(
+            entry,
+            ConfigSubentry(
+                subentry_type="device",
+                unique_id=instance_id,
+                title=device["name"],
+                data=MappingProxyType(device),
+            ),
+        ):
+            return False
+
+    hass.config_entries.async_update_entry(entry, data=data, options=options, version=2)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up HA Multiplayer Client from a config entry."""
     _LOGGER.debug("Setting up entry %s for %s", entry.entry_id, DOMAIN)
@@ -62,15 +100,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     manager = hass.data[DOMAIN].pop(entry.entry_id)
-    await manager.stop()
+    async with manager.restart_lock:
+        await manager.stop()
     return True
 
 
 async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Handle options update."""
-    manager = hass.data[DOMAIN][entry.entry_id]
-    await manager.stop()
-    hass.async_create_task(manager.start())
+    managers = hass.data[DOMAIN]
+    manager = managers.get(entry.entry_id)
+    if manager is not None:
+        async with manager.restart_lock:
+            if managers.get(entry.entry_id) is manager:
+                await manager.stop()
+                await manager.start()
 
 
 class HAMultiplayerClientManager:
@@ -88,11 +131,13 @@ class HAMultiplayerClientManager:
         self._ready = asyncio.Event()
         self._hello_received = asyncio.Event()
         self._force_reconnect = asyncio.Event()
+        self.restart_lock = asyncio.Lock()
         self._refresh_lock = asyncio.Lock()
 
         self._catalog: list[dict[str, Any]] = []
         self._keys: dict[str, dict[str, Any]] = {}
         self._entity_keys: dict[str, list[str]] = {}
+        self._snapshot_ts = 0.0
         self._last_config_resend = 0.0
         self._last_error: Exception | None = None
 
@@ -102,12 +147,21 @@ class HAMultiplayerClientManager:
     @property
     def _conf(self) -> dict[str, Any]:
         """Return the combined data and options."""
-        return {**self.config_entry.data, **self.config_entry.options}
+        return {
+            **self.config_entry.data,
+            **self.config_entry.options,
+            CONF_DEVICES: [
+                subentry.data for subentry in self.config_entry.subentries.values()
+                if subentry.subentry_type == "device"
+            ],
+        }
 
     async def start(self) -> None:
         """Start the manager's connection task."""
         self._stop = False
-        self._task = self.hass.async_create_task(self._run())
+        self._task = self.config_entry.async_create_background_task(
+            self.hass, self._run(), f"{DOMAIN} connection {self.config_entry.entry_id}"
+        )
         _LOGGER.info("HA Multiplayer Client manager started")
 
     async def stop(self, event: Event | None = None) -> None:
@@ -253,14 +307,15 @@ class HAMultiplayerClientManager:
         """Run the reader and writer until either side closes."""
         receive_task = asyncio.create_task(self._receive_loop(websocket))
         send_task = asyncio.create_task(self._send_loop(websocket))
-        done, pending = await asyncio.wait(
-            {receive_task, send_task}, return_when=asyncio.FIRST_COMPLETED
-        )
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
-        for task in done:
-            task.result()
+        tasks = {receive_task, send_task}
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _receive_loop(self, websocket: Any) -> None:
         """Handle incoming protocol messages."""
@@ -339,6 +394,8 @@ class HAMultiplayerClientManager:
         new_state: State | None = event.data.get("new_state")
         if new_state is None or not self._ready.is_set():
             return
+        if new_state.last_updated.timestamp() < self._snapshot_ts:
+            return
         for key in self._entity_keys.get(new_state.entity_id, []):
             item = build_state_item(key, self._keys[key], new_state)
             if item is None:
@@ -347,6 +404,7 @@ class HAMultiplayerClientManager:
 
     def _queue_snapshot(self) -> None:
         """Queue the current values for every configured key."""
+        self._snapshot_ts = time.time()
         items: list[dict[str, Any]] = []
         for key, sensor in self._keys.items():
             state = self.hass.states.get(sensor["entity_id"])
@@ -355,6 +413,7 @@ class HAMultiplayerClientManager:
             item = build_state_item(key, sensor, state)
             if item is None:
                 continue
+            item["ts"] = self._snapshot_ts
             items.append(item)
 
         for offset in range(0, len(items), 1000):
@@ -376,6 +435,7 @@ class HAMultiplayerClientManager:
         """Clean up per-connection state."""
         self._ready.clear()
         self._hello_received.clear()
+        self._out_queue = asyncio.Queue()
         self._remove_state_listener()
         if self._keepalive_task is not None:
             self._keepalive_task.cancel()

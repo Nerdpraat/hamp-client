@@ -2,6 +2,7 @@
   "domain": "ha_multiplayer_client",
   "name": "HA Multiplayer Client",
   "config_flow": true,
+  "integration_type": "hub",
   "documentation": "https://github.com/home-assistant/core/dev/doc/integrating/custom_integration.md",
   "issue_tracker": "https://github.com/home-assistant/core/issues",
   "codeowners": [],

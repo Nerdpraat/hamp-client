@@ -16,6 +16,7 @@ from websockets import exceptions as ws_exceptions
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import unit_conversion
+from homeassistant.util.ssl import get_default_context
 
 from .const import INGEST_PATH, PROTOCOL_VERSION
 
@@ -70,13 +71,14 @@ def normalize_url(url: str) -> str:
 def connect_websocket(uri: str, api_key: str):
     """Create a websocket connection with the bearer token, across websockets versions."""
     headers = {"Authorization": f"Bearer {api_key}"}
+    ssl_options = {"ssl": get_default_context()} if urlsplit(uri).scheme == "wss" else {}
     try:
         params = inspect.signature(websockets.connect).parameters
     except (TypeError, ValueError):
         params = {}
     if "extra_headers" in params and "additional_headers" not in params:
-        return websockets.connect(uri, extra_headers=headers, open_timeout=10)
-    return websockets.connect(uri, additional_headers=headers, open_timeout=10)
+        return websockets.connect(uri, extra_headers=headers, open_timeout=10, **ssl_options)
+    return websockets.connect(uri, additional_headers=headers, open_timeout=10, **ssl_options)
 
 
 def _status_code(err: Exception) -> int | None:

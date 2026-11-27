@@ -30,7 +30,7 @@ into your Home Assistant `config/custom_components/` directory, then restart.
 
 - A server speaking protocol version 2 on `ws://` or `wss://.../ws/ingest`.
 - A site API key from the server's `auth.yaml`.
-- Home Assistant with the `websockets` requirement installed by the integration.
+- Home Assistant 2026.11.3 or newer.
 
 ## Configuration
 
@@ -51,42 +51,27 @@ catalogue comes from the server's `hello` message.
 
 ## Devices
 
-Submit saves the connection after validation. Open **Configure** on the integration
-entry to add each device instance you want to share.
+Submit saves the connection after validation. Multiple servers can be configured,
+with one connection per normalized server URL. Manage devices separately for each hub.
 
-- Pick a device type from the server catalogue.
+Open **Settings > Devices & Services > Integrations > HA Multiplayer Client**.
+Expand the hub to see the configured devices. Existing device mappings are
+migrated automatically when Home Assistant restarts; do not remove and re-add
+the integration.
+
+- Click **Add device** and choose a type from the server’s live catalogue.
 - Add multiple instances of the same type.
-- Give each instance an optional name; a numbered default is generated.
+- Accept the default device name or enter your own.
 - Select an entity for any sensor slot. Every sensor field is optional.
 - A device with no selected sensors is saved in the config entry but omitted
   from the outgoing `config`, so the server never receives an invalid instance.
-- Edit or remove instances at any time from the same menu.
+- Edit or remove a device directly from its row. If its type is no longer in the
+  catalogue, you can still remove it.
 
-Saved structure:
+## Catalogue refresh
 
-```json
-{
-  "devices": [
-    {
-      "instance_id": "watermeter_1",
-      "device_type": "watermeter",
-      "name": "Water Meter (Main)",
-      "sensors": {"consumption": "sensor.main_water_meter"}
-    }
-  ]
-}
-```
-
-## Options Flow
-
-Opening the options menu reconnects the live client once, reads the fresh
-`hello` catalogue, and then shows the device menu. The brief reconnect avoids
-opening a second socket, which the server would treat as a replacement and
-close with code `4000`.
-
-Submit saves the device you added, edited, or removed and closes the dialog.
-Reopen **Configure** for another change. The catalogue cannot be fetched over
-HTTP; it only exists in the WebSocket `hello`.
+The native device flow uses the catalogue from the server’s WebSocket `hello`.
+It does not open a second connection alongside the running client.
 
 ## Updates
 
@@ -97,8 +82,9 @@ There is no update interval setting and no polling loop.
   `<instance_id>.<sensor_id>`.
 - Values are converted to the unit the server expects for that sensor
   (for example kW to W, or Wh to kWh).
-- After a reconnect, the client resends `config` and then the current value of
-  every configured key.
+- After a reconnect or a mapping change, the client sends `config` and, once
+  accepted, sends a fresh snapshot of all current numeric values, including zero.
+  The entity does not need to change first.
 - The latest values are also resent once per minute so charts have no gaps.
 - Non-numeric, `unknown`, `unavailable`, and non-finite states are skipped.
 

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HA Multiplayer Client: Server Configuration",
-        "description": "Enter the server WebSocket URL and API key. Submit verifies the connection and saves the integration. Add devices from Configure afterward.",
+        "description": "Enter your server WebSocket URL and API key. After setup, add devices from the integration page.",
         "data": {
           "url": "Server URL",
           "api_key": "API Key"
@@ -17,51 +17,44 @@
       "unknown": "An unknown error occurred."
     },
     "abort": {
-      "already_configured": "This server is already configured."
+      "already_configured": "This server is already configured.",
+      "already_in_progress": "Setup for this server is already in progress."
     }
   },
-  "options": {
-    "step": {
-      "device_menu": {
-        "title": "HA Multiplayer Client: Devices",
-        "description": "Add, edit, or remove a device. Submit saves the change and closes this dialog.",
-        "menu_options": {
-          "add_device": "Add a device",
-          "edit_device": "Edit a device",
-          "remove_device": "Remove a device"
+  "config_subentries": {
+    "device": {
+      "title": "Device",
+      "entry_type": "Device",
+      "initiate_flow": {
+        "user": "Device",
+        "reconfigure": "Configure device"
+      },
+      "step": {
+        "user": {
+          "title": "Add device",
+          "data": {"device_type": "Device type"}
+        },
+        "device": {
+          "title": "Configure device",
+          "description": "Choose the Home Assistant entities for {device_name}. All sensor fields are optional.\n\n{sensor_list}",
+          "data": {"name": "Name"}
+        },
+        "reconfigure": {
+          "title": "Configure device",
+          "description": "Choose the Home Assistant entities for {device_name}. All sensor fields are optional.\n\n{sensor_list}",
+          "data": {"name": "Name"}
         }
       },
-      "add_device": {
-        "title": "Add a device",
-        "data": {
-          "device_type": "Device type"
-        }
+      "error": {
+        "invalid_name": "Enter a name of up to 80 characters.",
+        "invalid_entity": "Select a valid entity."
       },
-      "edit_device": {
-        "title": "Edit a device",
-        "data": {
-          "instance_id": "Device"
-        }
-      },
-      "remove_device": {
-        "title": "Remove a device",
-        "data": {
-          "instance_id": "Device"
-        }
-      },
-      "configure_device": {
-        "title": "{device_name}",
-        "description": "{device_description}\n\nSelect the entity for each sensor. All fields are optional. A device without sensors is saved but not sent to the server.\n\n{sensors_info}",
-        "data": {
-          "name": "Instance name (optional)"
-        }
+      "abort": {
+        "catalog_unavailable": "The server catalogue is unavailable. Try again when the server is connected.",
+        "catalog_empty": "The server catalogue has no device types.",
+        "device_type_unavailable": "This device type is no longer available in the server catalogue.",
+        "reconfigure_successful": "Device configuration updated."
       }
-    },
-    "abort": {
-      "no_devices": "The server has no device types available and there are no devices to manage.",
-      "cannot_connect": "Failed to connect to the server. Check the URL and that the server is running.",
-      "invalid_auth": "Invalid API key. Check the key for this site.",
-      "unsupported_version": "The server does not support protocol version 2."
     }
   }
 }
