@@ -1,13 +1,10 @@
 """Config flow for HA Multiplayer Client."""
 from __future__ import annotations
 
-import asyncio
 import logging
-import ssl
 from typing import Any
 
 import voluptuous as vol
-import websockets
 
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -147,41 +144,16 @@ class HAMultiplayerClientConfigFlow(ConfigFlow, domain=DOMAIN):
         _LOGGER.debug("Starting config flow user step, input=%s", user_input)
         errors: dict[str, str] = {}
         if user_input is not None:
-            url = user_input[CONF_URL]
-            api_key = user_input[CONF_API_KEY]
-
-            try:
-                if '?' in url:
-                    uri = f"{url}&api_key={api_key}"
-                else:
-                    uri = f"{url}?api_key={api_key}"
-
-                _LOGGER.debug("Validating connection to %s", uri)
-                ssl_context = await self.hass.async_add_executor_job(ssl.create_default_context)
-                async with asyncio.timeout(10):
-                    async with websockets.connect(uri, ssl=ssl_context) as websocket:
-                        response = await websocket.recv()
-                        _LOGGER.debug("Server response: %s", response)
-                        if "ready" not in response:
-                            errors["base"] = "invalid_auth"
-            except (websockets.exceptions.InvalidURI, websockets.exceptions.WebSocketException, TimeoutError) as e:
-                _LOGGER.warning("Could not connect to server during config flow: %s", e)
-                errors["base"] = "cannot_connect"
-            except Exception as e:
-                _LOGGER.exception("Unexpected error during config flow validation: %s", e)
-                errors["base"] = "unknown"
-
-            if not errors:
-                self.user_input = user_input
-                return await self.async_step_entities()
+            self.user_input = user_input
+            return await self.async_step_entities()
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_URL, default=DEFAULT_URL): str,
-                    vol.Required(CONF_API_KEY, default=DEFAULT_API_KEY): str,
-                    vol.Required(CONF_SITE_ID, default=DEFAULT_SITE_ID): str,
+                    vol.Optional(CONF_URL, default=DEFAULT_URL): str,
+                    vol.Optional(CONF_API_KEY, default=DEFAULT_API_KEY): str,
+                    vol.Optional(CONF_SITE_ID, default=DEFAULT_SITE_ID): str,
                 }
             ),
             errors=errors,
