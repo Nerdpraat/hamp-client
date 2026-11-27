@@ -9,9 +9,9 @@ import voluptuous as vol
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
-    ConfigFlowResult,
     OptionsFlowWithConfigEntry,
 )
+from homeassistant.data_entry_flow import FlowResult
 import homeassistant.helpers.selector as selector
 
 from .api import CannotConnect, InvalidAuth, async_fetch_devices
@@ -76,7 +76,7 @@ class DeviceManagementMixin:
             }
         )
 
-    async def async_step_device_menu(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_device_menu(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Show the device management menu."""
         options = ["add_device"]
         if any(self._catalog_entry(d["device_type"]) for d in self._devices):
@@ -86,7 +86,7 @@ class DeviceManagementMixin:
         options.append("finish")
         return self.async_show_menu(step_id="device_menu", menu_options=options)
 
-    async def async_step_add_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_add_device(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Pick a device type to add."""
         if user_input is not None:
             self._device_type = user_input["device_type"]
@@ -107,7 +107,7 @@ class DeviceManagementMixin:
             ),
         )
 
-    async def async_step_edit_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_edit_device(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Pick a device instance to edit."""
         if user_input is not None:
             record = self._device_record(user_input["instance_id"])
@@ -121,7 +121,7 @@ class DeviceManagementMixin:
             step_id="edit_device", data_schema=self._instance_schema(known_only=True)
         )
 
-    async def async_step_remove_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_remove_device(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Pick a device instance to remove."""
         if user_input is not None:
             self._devices = [d for d in self._devices if d["instance_id"] != user_input["instance_id"]]
@@ -131,7 +131,7 @@ class DeviceManagementMixin:
             step_id="remove_device", data_schema=self._instance_schema(known_only=False)
         )
 
-    async def async_step_configure_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_configure_device(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Configure the name and sensors of a device instance."""
         record = self._device_record(self._editing_id) if self._editing_id else None
         catalog = self._catalog_entry(self._device_type or "")
@@ -182,7 +182,7 @@ class DeviceManagementMixin:
             },
         )
 
-    async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Set the update interval and save."""
         if user_input is not None:
             return await self._async_save(user_input[CONF_UPDATE_INTERVAL])
@@ -194,7 +194,7 @@ class DeviceManagementMixin:
             ),
         )
 
-    async def _async_save(self, update_interval: int) -> ConfigFlowResult:
+    async def _async_save(self, update_interval: int) -> FlowResult:
         """Persist the devices and update interval."""
         raise NotImplementedError
 
@@ -207,7 +207,7 @@ class HAMultiplayerClientConfigFlow(DeviceManagementMixin, ConfigFlow, domain=DO
     _url: str
     _api_key: str
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Handle a flow initiated by the user."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -240,7 +240,7 @@ class HAMultiplayerClientConfigFlow(DeviceManagementMixin, ConfigFlow, domain=DO
             errors=errors,
         )
 
-    async def _async_save(self, update_interval: int) -> ConfigFlowResult:
+    async def _async_save(self, update_interval: int) -> FlowResult:
         """Create the config entry."""
         return self.async_create_entry(
             title=DEFAULT_TITLE,
@@ -261,7 +261,7 @@ class HAMultiplayerClientConfigFlow(DeviceManagementMixin, ConfigFlow, domain=DO
 class HAMultiplayerClientOptionsFlowHandler(DeviceManagementMixin, OptionsFlowWithConfigEntry):
     """Handles options flow for the component."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Fetch the latest catalog and open the device menu."""
         try:
             self._catalog = await async_fetch_devices(
@@ -277,7 +277,7 @@ class HAMultiplayerClientOptionsFlowHandler(DeviceManagementMixin, OptionsFlowWi
         self._update_interval = data.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
         return await self.async_step_device_menu()
 
-    async def _async_save(self, update_interval: int) -> ConfigFlowResult:
+    async def _async_save(self, update_interval: int) -> FlowResult:
         """Store the devices and update interval as options."""
         return self.async_create_entry(
             title="",
