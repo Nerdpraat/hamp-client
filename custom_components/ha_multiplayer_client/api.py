@@ -138,15 +138,30 @@ def build_config_message(
         device_type = device.get("device_type", "")
         definition = catalog_by_id.get(device_type)
         if definition is None or not _INSTANCE_ID.match(instance_id):
-            _LOGGER.warning("Skipping device with an unknown type or instance id: %s", device)
-            continue
+            raise CannotConnect(f"Unknown device type or invalid instance id: {instance_id}")
 
-        known_sensors = {sensor["id"] for sensor in definition.get("sensors", [])}
-        sensors = {
-            sensor_id: {"source": entity_id}
-            for sensor_id, entity_id in device.get("sensors", {}).items()
-            if entity_id and sensor_id in known_sensors
-        }
+        known_sensors = {sensor["id"]: sensor for sensor in definition.get("sensors", [])}
+        sensors = {}
+        for sensor_id, value in device.get("sensors", {}).items():
+            if value is None or value == "":
+                continue
+            if sensor_id not in known_sensors:
+                raise CannotConnect(f"Configured sensor {sensor_id} is missing from the catalogue")
+            selector = known_sensors[sensor_id].get("selector", {})
+            if isinstance(value, dict) and set(value) == {"fixed"}:
+                fixed = value["fixed"]
+                valid = (
+                    "number" in selector and type(fixed) in (int, float) and math.isfinite(fixed)
+                    or "select" in selector and isinstance(fixed, str)
+                    or "boolean" in selector and isinstance(fixed, bool)
+                )
+                if not valid:
+                    raise CannotConnect(f"Invalid static value for sensor {sensor_id}")
+                sensors[sensor_id] = {"source": "static"}
+            elif isinstance(value, str) and (not selector or "entity" in selector):
+                sensors[sensor_id] = {"source": value}
+            else:
+                raise CannotConnect(f"Invalid mapping for sensor {sensor_id}")
         if not sensors:
             continue
 

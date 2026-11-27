@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 from uuid import uuid4
 
+import probatio
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigSubentryFlow
 from homeassistant.core import valid_entity_id
 from homeassistant.data_entry_flow import FlowResult
-from homeassistant.helpers.selector import EntitySelector, SelectSelector, SelectSelectorConfig, SelectOptionDict
+from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectOptionDict, selector
 
 from .api import CannotConnect, InvalidAuth, UnsupportedVersion, async_probe_server, normalize_url
 from .const import CONF_API_KEY, CONF_URL, DEFAULT_TITLE, DOMAIN
@@ -86,9 +88,11 @@ class HAMultiplayerClientConfigFlow(ConfigFlow, domain=DOMAIN):
 class DeviceSubentryFlow(ConfigSubentryFlow):
     def _catalog(self) -> list[dict[str, Any]] | None:
         manager = self.hass.data.get(DOMAIN, {}).get(self.handler[0])
-        if not manager or manager._websocket is None or not manager._hello_received.is_set():
+        if not manager:
             return None
-        return manager._catalog
+        if manager._catalog or getattr(manager, "_catalog_loaded", False) or (manager._websocket is not None and manager._hello_received.is_set()):
+            return manager._catalog
+        return None
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         catalog = self._catalog()
@@ -124,19 +128,50 @@ class DeviceSubentryFlow(ConfigSubentryFlow):
         previous = dict(existing.data.get("sensors", {})) if existing else {}
         sensors = definition.get("sensors", [])
         sensor_ids = {sensor["id"] for sensor in sensors}
+        selectors = {}
+        try:
+            for sensor in sensors:
+                config = sensor.get("selector", {})
+                if not isinstance(config, dict):
+                    raise ValueError
+                if not config or not any(key in config for key in ("entity", "number", "select", "boolean")):
+                    config = {"entity": config}
+                if len(config) != 1 or next(iter(config)) not in ("entity", "number", "select", "boolean"):
+                    raise ValueError
+                field_selector = selector(config)
+                if field_selector.selector_type in ("entity", "select") and field_selector.config.get("multiple"):
+                    raise ValueError
+                selectors[sensor["id"]] = field_selector
+        except (probatio.Invalid, vol.Invalid, TypeError, ValueError):
+            return self.async_abort(reason="invalid_selector")
         errors = {}
         if user_input is not None:
             name = user_input["name"].strip()
+            mappings = {key: value for key, value in previous.items() if key not in sensor_ids}
             if not name or len(name) > 80:
                 errors["base"] = "invalid_name"
-            elif any(
-                value and (not isinstance(value, str) or not valid_entity_id(value))
-                for key, value in user_input.items() if key.startswith("sensor_")
-            ):
-                errors["base"] = "invalid_entity"
             else:
-                mappings = {key: value for key, value in previous.items() if key not in sensor_ids}
-                mappings.update({sensor["id"]: user_input[f"sensor_{sensor['id']}"] for sensor in sensors if user_input.get(f"sensor_{sensor['id']}")})
+                for sensor in sensors:
+                    key = f"sensor_{sensor['id']}"
+                    if key not in user_input or user_input[key] is None or user_input[key] == "":
+                        continue
+                    field_selector = selectors[sensor["id"]]
+                    value = user_input[key]
+                    try:
+                        if field_selector.selector_type == "boolean" and not isinstance(value, bool):
+                            raise ValueError
+                        if field_selector.selector_type == "number" and isinstance(value, bool):
+                            raise ValueError
+                        value = field_selector(value)
+                        if field_selector.selector_type == "entity" and not valid_entity_id(value):
+                            raise ValueError
+                        if field_selector.selector_type == "number" and not math.isfinite(value):
+                            raise ValueError
+                    except (probatio.Invalid, vol.Invalid, TypeError, ValueError):
+                        errors["base"] = "invalid_entity" if field_selector.selector_type == "entity" else "invalid_value"
+                        break
+                    mappings[sensor["id"]] = value if field_selector.selector_type == "entity" else {"fixed": value}
+            if not errors:
                 if existing:
                     return self.async_update_and_abort(
                         self._get_entry(), existing, title=name,
@@ -150,8 +185,11 @@ class DeviceSubentryFlow(ConfigSubentryFlow):
         schema = {vol.Required("name", default=existing.data["name"] if existing else definition.get("name", self._device_type)): str}
         for sensor in sensors:
             key = f"sensor_{sensor['id']}"
-            marker = vol.Optional(key, description={"suggested_value": previous[sensor["id"]]} if sensor["id"] in previous else {})
-            schema[marker] = EntitySelector({**sensor.get("selector", {}), "multiple": False})
+            value = previous.get(sensor["id"])
+            if isinstance(value, dict) and set(value) == {"fixed"}:
+                value = value["fixed"]
+            marker = vol.Optional(key, description={"suggested_value": value} if value is not None else {})
+            schema[marker] = selectors[sensor["id"]]
         return self.async_show_form(
             step_id=step_id,
             data_schema=vol.Schema(schema),

@@ -36,22 +36,24 @@
         },
         "device": {
           "title": "Configure device",
-          "description": "Choose the Home Assistant entities for {device_name}. All sensor fields are optional.\n\n{sensor_list}",
+          "description": "Choose values for {device_name}. All sensor fields are optional.\n\n{sensor_list}",
           "data": {"name": "Name"}
         },
         "reconfigure": {
           "title": "Configure device",
-          "description": "Choose the Home Assistant entities for {device_name}. All sensor fields are optional.\n\n{sensor_list}",
+          "description": "Choose values for {device_name}. All sensor fields are optional.\n\n{sensor_list}",
           "data": {"name": "Name"}
         }
       },
       "error": {
         "invalid_name": "Enter a name of up to 80 characters.",
-        "invalid_entity": "Select a valid entity."
+        "invalid_entity": "Select a valid entity.",
+        "invalid_value": "Enter a valid value for the selected field."
       },
       "abort": {
         "catalog_unavailable": "The server catalogue is unavailable. Try again when the server is connected.",
         "catalog_empty": "The server catalogue has no device types.",
+        "invalid_selector": "The server catalogue contains an invalid selector.",
         "device_type_unavailable": "This device type is no longer available in the server catalogue.",
         "reconfigure_successful": "Device configuration updated."
       }

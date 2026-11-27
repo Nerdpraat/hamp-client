@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import AbortFlow
 
 from custom_components.ha_multiplayer_client import HAMultiplayerClientManager
+from custom_components.ha_multiplayer_client.api import CannotConnect
 from custom_components.ha_multiplayer_client.config_flow import (
     DeviceSubentryFlow,
     HAMultiplayerClientConfigFlow,
@@ -161,7 +162,8 @@ def test_runtime_uses_current_subentries_not_legacy_data():
     manager._catalog = [{"id": "meter", "sensors": [{"id": "power", "unit": "W"}]}]
     manager._build_keys()
     assert manager._keys == {"meter_7.power": {"entity_id": "sensor.main", "unit": "W"}}
-    assert manager._config_payload()["instances"][0]["id"] == "meter_7"
+    with pytest.raises(CannotConnect, match="Configured sensor removed is missing from the catalogue"):
+        manager._config_payload()
     entries.async_update_subentry(entry, subentry, data={**OPTION_DEVICE, "name": "Edited"}, title="Edited")
     assert manager._conf["devices"] == [{**OPTION_DEVICE, "name": "Edited"}]
     with patch("homeassistant.config_entries.dr.async_get"), patch("homeassistant.config_entries.er.async_get"):
@@ -232,6 +234,56 @@ def test_native_device_flow_unavailable_catalog():
         manager._websocket = object()
         manager._hello_received = SimpleNamespace(is_set=lambda: True)
         assert (await flow.async_step_user())["reason"] == "catalog_empty"
+    asyncio.run(run())
+
+
+def test_native_selectors_and_offline_catalog():
+    async def run():
+        entry = config_entry([], {}, version=2)
+        entries = config_entries(entry)
+        manager = SimpleNamespace(
+            _websocket=None, _hello_received=SimpleNamespace(is_set=lambda: False),
+            _catalog=[{"id": "meter", "sensors": [
+                {"id": "power", "selector": {"entity": {"domain": "sensor"}}},
+                {"id": "capacity", "selector": {"number": {"min": 0, "max": 10}}},
+                {"id": "enabled", "selector": {"boolean": {}}},
+                {"id": "mode", "selector": {"select": {"options": ["sensor.option", "other"]}}},
+            ]}],
+        )
+        flow = device_flow(entry, entries, manager)
+        form = await flow.async_step_user({"device_type": "meter"})
+        assert form["type"] == "form"
+        fields = {str(key): value for key, value in form["data_schema"].schema.items()}
+        assert [fields[f"sensor_{key}"].selector_type for key in ("power", "capacity", "enabled", "mode")] == [
+            "entity", "number", "boolean", "select"
+        ]
+        values = {"name": "Meter", "sensor_power": "sensor.main", "sensor_capacity": 0,
+                  "sensor_enabled": False, "sensor_mode": "sensor.option"}
+        for key, invalid in (("sensor_power", "switch.wrong"), ("sensor_capacity", 11),
+                             ("sensor_capacity", float("nan")), ("sensor_enabled", "false"),
+                             ("sensor_mode", "missing")):
+            result = await flow.async_step_device({**values, key: invalid})
+            assert result["type"] == "form"
+            assert result["errors"]["base"] in ("invalid_entity", "invalid_value")
+        result = await flow.async_step_device(values)
+        assert result["data"]["sensors"] == {
+            "power": "sensor.main", "capacity": {"fixed": 0},
+            "enabled": {"fixed": False}, "mode": {"fixed": "sensor.option"},
+        }
+        subentry = ConfigSubentry(subentry_type="device", unique_id=result["unique_id"],
+                                  title=result["title"], data=MappingProxyType(result["data"]))
+        entries.async_add_subentry(entry, subentry)
+        edit = device_flow(entry, entries, manager, source="reconfigure", subentry_id=subentry.subentry_id)
+        form = await edit.async_step_reconfigure()
+        markers = {str(key): key for key in form["data_schema"].schema}
+        assert markers["sensor_capacity"].description["suggested_value"] == 0
+        assert markers["sensor_enabled"].description["suggested_value"] is False
+        assert markers["sensor_mode"].description["suggested_value"] == "sensor.option"
+        assert markers["sensor_power"].description["suggested_value"] == "sensor.main"
+        assert (await edit.async_step_reconfigure(values))["reason"] == "reconfigure_successful"
+        assert subentry.data["sensors"] == result["data"]["sensors"]
+        manager._catalog[0]["sensors"][0]["selector"] = {"number": {"min": "invalid"}}
+        assert (await edit.async_step_reconfigure())["reason"] == "invalid_selector"
     asyncio.run(run())
 
 

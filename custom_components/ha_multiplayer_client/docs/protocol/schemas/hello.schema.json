@@ -45,20 +45,27 @@
     },
     "sensor": {
       "type": "object",
-      "required": ["id", "name", "description", "kind", "unit", "allow_fixed", "selector"],
+      "required": ["id", "name", "description", "kind", "unit", "selector"],
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
         "name": {"type": "string", "minLength": 1},
         "description": {"type": "string"},
         "kind": {"enum": ["counter", "gauge"]},
         "unit": {"type": "string"},
-        "allow_fixed": {"type": "boolean"},
         "selector": {
           "type": "object",
-          "required": ["domain"],
+          "description": "Native Home Assistant selector; selector-specific constraints are validated by the server and client.",
+          "oneOf": [
+            {"required": ["entity"]},
+            {"required": ["number"]},
+            {"required": ["select"]},
+            {"required": ["boolean"]}
+          ],
           "properties": {
-            "domain": {"type": "array", "items": {"type": "string"}},
-            "device_class": {"type": "array", "items": {"type": "string"}}
+            "entity": {"type": "object"},
+            "number": {"type": "object"},
+            "select": {"type": "object"},
+            "boolean": {"type": "object"}
           }
         }
       }

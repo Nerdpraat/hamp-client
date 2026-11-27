@@ -7,6 +7,7 @@ import json
 import logging
 import random
 import time
+from collections import deque
 from types import MappingProxyType
 from typing import Any
 
@@ -20,6 +21,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, Event, State, callback
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.storage import Store
 
 from .api import (
     CannotConnect,
@@ -135,6 +137,11 @@ class HAMultiplayerClientManager:
         self._refresh_lock = asyncio.Lock()
 
         self._catalog: list[dict[str, Any]] = []
+        self._catalog_loaded = False
+        self._store: Store | None = None
+        self._saved: dict[str, Any] = {"catalog": [], "desired": {}, "pending": {}, "rejected": {}}
+        self._sent_states: deque[tuple[str, Any] | None] = deque()
+        self._static_queued: set[str] = set()
         self._keys: dict[str, dict[str, Any]] = {}
         self._entity_keys: dict[str, list[str]] = {}
         self._snapshot_ts = 0.0
@@ -159,6 +166,13 @@ class HAMultiplayerClientManager:
     async def start(self) -> None:
         """Start the manager's connection task."""
         self._stop = False
+        if self._store is None:
+            self._store = Store(self.hass, 1, f"{DOMAIN}.{self.config_entry.entry_id}")
+            saved = await self._store.async_load()
+            if isinstance(saved, dict):
+                self._saved.update(saved)
+                self._catalog = self._saved.get("catalog", [])
+                self._catalog_loaded = "catalog" in saved
         self._task = self.config_entry.async_create_background_task(
             self.hass, self._run(), f"{DOMAIN} connection {self.config_entry.entry_id}"
         )
@@ -214,6 +228,10 @@ class HAMultiplayerClientManager:
                     self._websocket = websocket
                     hello = await self._read_hello(websocket)
                     self._apply_hello(hello)
+                    self._saved["catalog"] = self._catalog
+                    self._catalog_loaded = True
+                    self._config_payload()
+                    await self._sync_static()
                     self._last_error = None
                     self._hello_received.set()
                     await self._send_config(websocket)
@@ -282,7 +300,7 @@ class HAMultiplayerClientManager:
             }
             for sensor_id, entity_id in device.get("sensors", {}).items():
                 definition_sensor = sensor_defs.get(sensor_id)
-                if not entity_id or definition_sensor is None:
+                if not isinstance(entity_id, str) or not entity_id or definition_sensor is None:
                     continue
                 key = f"{device['instance_id']}.{sensor_id}"
                 keys[key] = {
@@ -295,13 +313,72 @@ class HAMultiplayerClientManager:
         for key, sensor in keys.items():
             self._entity_keys.setdefault(sensor["entity_id"], []).append(key)
 
+    @staticmethod
+    def _same_value(left: Any, right: Any) -> bool:
+        return type(left) is type(right) and left == right
+
+    async def _sync_static(self) -> None:
+        desired = {
+            f"{device['instance_id']}.{sensor_id}": value["fixed"]
+            for device in self._conf.get(CONF_DEVICES, [])
+            for sensor_id, value in device.get("sensors", {}).items()
+            if isinstance(value, dict) and set(value) == {"fixed"}
+        }
+        previous = self._saved["desired"]
+        pending = self._saved["pending"]
+        rejected = self._saved["rejected"]
+        for key in set(previous) - set(desired):
+            pending.pop(key, None)
+            rejected.pop(key, None)
+        for key, value in desired.items():
+            if key not in previous or not self._same_value(previous[key], value):
+                pending[key] = value
+                rejected.pop(key, None)
+        self._saved["desired"] = desired
+        if self._store is not None:
+            await self._store.async_save(self._saved)
+
+    def _queue_static(self) -> None:
+        for key, value in self._saved["pending"].items():
+            if key in self._static_queued or key in self._saved["rejected"]:
+                continue
+            self._static_queued.add(key)
+            self._out_queue.put_nowait({"type": "states", "items": [{
+                "key": key, "ts": time.time(), "value": value,
+            }]})
+
+    async def _ack_states(self, message: dict[str, Any]) -> None:
+        if not self._sent_states:
+            return
+        sent = self._sent_states.popleft()
+        if sent is None:
+            return
+        key, value = sent
+        self._static_queued.discard(key)
+        pending = self._saved["pending"]
+        if key not in pending or not self._same_value(pending[key], value):
+            self._queue_static()
+            return
+        if message.get("accepted") == 1 and not message.get("rejected") and not message.get("unknown_keys"):
+            pending.pop(key)
+        elif not message.get("unknown_keys"):
+            self._saved["rejected"][key] = value
+            _LOGGER.error("Server rejected static value for %s", key)
+        if self._store is not None:
+            await self._store.async_save(self._saved)
+
     def _config_payload(self) -> dict[str, Any]:
         """Build the current config message."""
         return build_config_message(self._conf.get(CONF_DEVICES, []), self._catalog)
 
     async def _send_config(self, websocket: Any) -> None:
         """Send config; states wait for the ack."""
-        await websocket.send(json.dumps(self._config_payload()))
+        await self._send_message(websocket, self._config_payload())
+
+    async def _send_message(self, websocket: Any, message: dict[str, Any]) -> None:
+        payload = json.dumps(message)
+        _LOGGER.debug("Sending to server: %s", payload)
+        await websocket.send(payload)
 
     async def _serve(self, websocket: Any) -> None:
         """Run the reader and writer until either side closes."""
@@ -338,7 +415,9 @@ class HAMultiplayerClientManager:
                     self._ready.set()
                     self._install_state_listener()
                     self._queue_snapshot()
+                    self._queue_static()
                 elif message.get("for") == "states":
+                    await self._ack_states(message)
                     if message.get("rejected"):
                         _LOGGER.warning(
                             "Server rejected %s readings", message.get("rejected")
@@ -361,7 +440,13 @@ class HAMultiplayerClientManager:
         """Send queued messages in order."""
         while True:
             message = await self._out_queue.get()
-            await websocket.send(json.dumps(message))
+            if message.get("type") == "states":
+                items = message.get("items", [])
+                if len(items) == 1 and items[0]["key"] in self._static_queued:
+                    self._sent_states.append((items[0]["key"], items[0]["value"]))
+                else:
+                    self._sent_states.append(None)
+            await self._send_message(websocket, message)
 
     def _resend_config_once(self) -> None:
         """Resend config after unknown keys, at most once per 30 seconds."""
@@ -375,6 +460,9 @@ class HAMultiplayerClientManager:
     def _install_state_listener(self) -> None:
         """Subscribe to the configured entities."""
         self._remove_state_listener()
+        if self._keepalive_task is not None:
+            self._keepalive_task.cancel()
+            self._keepalive_task = None
         if not self._keys:
             return
         self._state_unsub = async_track_state_change_event(
@@ -436,6 +524,8 @@ class HAMultiplayerClientManager:
         self._ready.clear()
         self._hello_received.clear()
         self._out_queue = asyncio.Queue()
+        self._sent_states.clear()
+        self._static_queued.clear()
         self._remove_state_listener()
         if self._keepalive_task is not None:
             self._keepalive_task.cancel()

@@ -62,7 +62,8 @@ the integration.
 - Click **Add device** and choose a type from the server’s live catalogue.
 - Add multiple instances of the same type.
 - Accept the default device name or enter your own.
-- Select an entity for any sensor slot. Every sensor field is optional.
+- Fill in optional fields using the server-provided Home Assistant selectors.
+  Entity selectors track an entity; number, select and boolean selectors send static values.
 - A device with no selected sensors is saved in the config entry but omitted
   from the outgoing `config`, so the server never receives an invalid instance.
 - Edit or remove a device directly from its row. If its type is no longer in the
@@ -71,7 +72,8 @@ the integration.
 ## Catalogue refresh
 
 The native device flow uses the catalogue from the server’s WebSocket `hello`.
-It does not open a second connection alongside the running client.
+It caches the most recent catalogue for offline configuration and does not open a
+second connection alongside the running client.
 
 ## Updates
 
@@ -85,7 +87,9 @@ There is no update interval setting and no polling loop.
 - After a reconnect or a mapping change, the client sends `config` and, once
   accepted, sends a fresh snapshot of all current numeric values, including zero.
   The entity does not need to change first.
-- The latest values are also resent once per minute so charts have no gaps.
+- The latest entity values are also resent once per minute so charts have no gaps.
+- Static values are sent on submission or change, not in periodic snapshots.
+  Pending changes are retried after reconnect; uncertain delivery may duplicate a value.
 - Non-numeric, `unknown`, `unavailable`, and non-finite states are skipped.
 
 ## Connection behaviour

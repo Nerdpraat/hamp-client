@@ -15,7 +15,10 @@
         "properties": {
           "key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,39}\\.[a-z][a-z0-9_]*$"},
           "ts": {"type": "number"},
-          "value": {"type": "number"}
+          "value": {
+            "type": ["number", "string", "boolean"],
+            "description": "Entity readings are finite numbers; static values must match the advertised selector."
+          }
         }
       }
     }

@@ -1,6 +1,7 @@
 """Focused checks for the protocol v2 message helpers."""
 
 import asyncio
+import copy
 import json
 import ssl
 from datetime import datetime, timezone
@@ -113,7 +114,6 @@ def test_build_config_skips_empty_and_unknown_sensors():
                 "sensors": {
                     "consumption": "sensor.main",
                     "flow": "",
-                    "removed_sensor": "sensor.old",
                 },
             },
             {
@@ -136,6 +136,104 @@ def test_build_config_skips_empty_and_unknown_sensors():
             }
         ],
     }
+
+
+def test_static_registration_and_delivery():
+    async def run():
+        entry = Mock(data={}, options={}, subentries={})
+        manager = HAMultiplayerClientManager(Mock(), entry)
+        manager._catalog = [{"id": "battery", "sensors": [
+            {"id": "capacity", "selector": {"number": {}}},
+            {"id": "enabled", "selector": {"boolean": {}}},
+        ]}]
+        device = {"instance_id": "battery_1", "device_type": "battery", "name": "Battery",
+                  "sensors": {"capacity": {"fixed": 0}, "enabled": {"fixed": False}}}
+        entry.subentries = {"one": Mock(subentry_type="device", data=device)}
+        assert manager._config_payload()["instances"][0]["sensors"] == {
+            "capacity": {"source": "static"}, "enabled": {"source": "static"}}
+        manager._build_keys()
+        assert manager._keys == {}
+        await manager._sync_static()
+        assert manager._saved["pending"] == {"battery_1.capacity": 0, "battery_1.enabled": False}
+        manager._queue_static()
+        first = manager._out_queue.get_nowait()["items"][0]
+        second = manager._out_queue.get_nowait()["items"][0]
+        manager._sent_states.extend([None, (first["key"], first["value"]), (second["key"], second["value"])])
+        await manager._ack_states({"accepted": 1, "rejected": 0})
+        assert len(manager._saved["pending"]) == 2
+        await manager._ack_states({"accepted": 1, "rejected": 0})
+        assert first["key"] not in manager._saved["pending"]
+        await manager._ack_states({"accepted": 0, "rejected": 1})
+        assert second["key"] in manager._saved["rejected"]
+        await manager._sync_static()
+        manager._queue_static()
+        assert manager._out_queue.empty()
+        device["sensors"]["enabled"] = {"fixed": True}
+        await manager._sync_static()
+        manager._queue_static()
+        assert manager._out_queue.get_nowait()["items"][0]["value"] is True
+
+    asyncio.run(run())
+
+
+def test_static_retry_and_newer_value():
+    async def run():
+        entry = Mock(data={}, options={}, subentries={})
+        device = {"instance_id": "one", "device_type": "battery", "sensors": {"mode": {"fixed": "auto"}}}
+        entry.subentries = {"one": Mock(subentry_type="device", data=device)}
+        manager = HAMultiplayerClientManager(Mock(), entry)
+        await manager._sync_static()
+        manager._queue_static()
+        first = manager._out_queue.get_nowait()["items"][0]
+        manager._sent_states.append((first["key"], first["value"]))
+        device["sensors"]["mode"] = {"fixed": "manual"}
+        await manager._sync_static()
+        await manager._ack_states({"accepted": 1, "rejected": 0})
+        assert manager._saved["pending"] == {"one.mode": "manual"}
+        await manager._teardown_connection()
+        manager._queue_static()
+        assert manager._out_queue.get_nowait()["items"][0]["value"] == "manual"
+
+    asyncio.run(run())
+
+
+def test_static_pending_is_persisted_and_retried_after_restart():
+    async def run():
+        entry = Mock(data={}, options={}, subentries={})
+        device = {"instance_id": "one", "device_type": "battery", "sensors": {"capacity": {"fixed": 0}}}
+        entry.subentries = {"one": Mock(subentry_type="device", data=device)}
+        saved = []
+        store = Mock(async_save=AsyncMock(side_effect=lambda data: saved.append(copy.deepcopy(data))))
+        manager = HAMultiplayerClientManager(Mock(), entry)
+        manager._store = store
+        await manager._sync_static()
+        manager._queue_static()
+        websocket = AsyncMock()
+        send = asyncio.create_task(manager._send_loop(websocket))
+        await asyncio.sleep(0)
+        assert manager._sent_states[0] == ("one.capacity", 0)
+        send.cancel()
+        await asyncio.gather(send, return_exceptions=True)
+        restarted = HAMultiplayerClientManager(Mock(), entry)
+        restarted._saved = saved[-1]
+        restarted._store = store
+        await restarted._sync_static()
+        restarted._queue_static()
+        assert restarted._out_queue.get_nowait()["items"][0]["value"] == 0
+        restarted._sent_states.append(("one.capacity", 0))
+        await restarted._ack_states({"accepted": 1, "rejected": 0})
+        assert saved[-1]["pending"] == {}
+        await restarted._sync_static()
+        restarted._queue_static()
+        assert restarted._out_queue.empty()
+
+    asyncio.run(run())
+
+
+def test_config_rejects_missing_catalogue_sensor():
+    device = {"instance_id": "watermeter_1", "device_type": "watermeter", "sensors": {"missing": "sensor.old"}}
+    with pytest.raises(CannotConnect, match="missing from the catalogue"):
+        build_config_message([device], CATALOG)
 
 
 def test_convert_value():

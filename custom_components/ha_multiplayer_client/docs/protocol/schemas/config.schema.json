@@ -26,20 +26,15 @@
           "minProperties": 1,
           "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
           "additionalProperties": {
-            "oneOf": [
-              {
-                "type": "object",
-                "required": ["source"],
-                "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255}},
-                "not": {"required": ["fixed"]}
-              },
-              {
-                "type": "object",
-                "required": ["fixed"],
-                "properties": {"fixed": {"type": "number", "minimum": 0}},
-                "not": {"required": ["source"]}
+            "type": "object",
+            "required": ["source"],
+            "properties": {
+              "source": {
+                "type": "string", "minLength": 1, "maxLength": 255,
+                "description": "Entity source, or the static marker for a non-entity selector."
               }
-            ]
+            },
+            "not": {"anyOf": [{"required": ["fixed"]}, {"required": ["value"]}]}
           }
         }
       }

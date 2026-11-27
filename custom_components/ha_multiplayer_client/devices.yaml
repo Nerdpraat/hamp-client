@@ -1,0 +1,377 @@
+# devices.yaml: the catalogue of device types a site can add.
+#
+# The server sends this list to every client. In Home Assistant you pick a device type, give the
+# instance a name and fill in the slots. Every slot uses Home Assistant's native `selector`
+# schema, which can be passed directly into `homeassistant.helpers.selector.selector(slot["selector"])`.
+#
+# Per sensor / field:
+#   id, name, description  what the slot is. Names must differ within a device (they label the form).
+#   selector               HA native selector dict:
+#                            - `entity`:  entity picker (`domain`, `device_class`, etc.)
+#                            - `number`:  numeric input (`min`, `max`, `step`, `unit_of_measurement`, `mode`)
+#                            - `select`:  dropdown or radio list (`options`, `mode`, `custom_value`)
+#                            - `boolean`: on/off toggle (`{}`)
+#   role (optional)        how the dashboard uses the sensor, for example grid_import. Sensors
+#                          without a role only appear in the generic Devices tab.
+#   kind, unit, sign, color (optional)  override what the role or the device_class implies.
+#                          kind: counter = cumulative meter, gauge = instantaneous value.
+#
+# Known roles: grid_import grid_export grid_power_import grid_power_export solar_energy solar_power
+#   battery_charge battery_discharge battery_power battery_soc battery_capacity gas water
+#   device_energy device_power price_import price_export price_gas
+
+devices:
+  - id: heatpump
+    name: "Heatpump"
+    description: "Heating system power draw, energy usage, and water temperature."
+    category: climate
+    sensors:
+      - id: power
+        name: "Power"
+        description: "Current electrical consumption."
+        role: device_power
+        selector:
+          entity:
+            domain: sensor
+            device_class: power
+
+      - id: energy
+        name: "Energy"
+        description: "Total electrical energy consumed."
+        role: device_energy
+        selector:
+          entity:
+            domain: sensor
+            device_class: energy
+
+      - id: supply_temp
+        name: "Supply Temperature"
+        description: "Outgoing water temperature."
+        selector:
+          entity:
+            domain: sensor
+            device_class: temperature
+
+      - id: room_temp
+        name: "Room Temperature"
+        description: "Temperature of the room."
+        selector:
+          entity:
+            domain: sensor
+            device_class: temperature
+
+      - id: outside_temp
+        name: "Outside Temperature"
+        description: "Temperature outside the building."
+        selector:
+          entity:
+            domain: sensor
+            device_class: temperature
+
+      - id: cop
+        name: "COP"
+        description: "Current Coefficient of Performance."
+        selector:
+          entity:
+            domain: sensor
+
+      - id: heatpump_type
+        name: "Heatpump Type"
+        description: "Primary heat source architecture."
+        selector:
+          select:
+            mode: dropdown
+            options:
+              - label: "Air-to-Water (All-Electric)"
+                value: "air_to_water"
+              - label: "Air-to-Water (Hybrid)"
+                value: "hybrid"
+              - label: "Ground-Source (Geothermal)"
+                value: "ground_source"
+              - label: "Air-to-Air (A/C)"
+                value: "air_to_air"
+
+  - id: solar_inverter
+    name: "Solar Inverter"
+    description: "PV generation and total solar yield."
+    category: energy
+    sensors:
+      - id: power
+        name: "Power"
+        description: "Current solar power output."
+        role: solar_power
+        selector:
+          entity:
+            domain: sensor
+            device_class: power
+
+      - id: energy
+        name: "Energy"
+        description: "Total solar energy produced."
+        role: solar_energy
+        selector:
+          entity:
+            domain: sensor
+            device_class: energy
+
+      - id: peak_power
+        name: "Installed Peak Power"
+        description: "Total rated Watt-peak of all connected panels."
+        selector:
+          number:
+            min: 0
+            max: 100000
+            step: 50
+            unit_of_measurement: "Wp"
+            mode: box
+
+      - id: export_limited
+        name: "Zero-Export / Curtailment"
+        description: "Enable if the inverter dynamically throttles grid export."
+        selector:
+          boolean: {}
+
+  - id: battery
+    name: "Battery"
+    description: "Home battery storage level and charge/discharge flow."
+    category: energy
+    sensors:
+      - id: state_of_charge
+        name: "State of Charge"
+        description: "Current battery percentage."
+        role: battery_soc
+        selector:
+          entity:
+            domain: sensor
+            device_class: battery
+
+      - id: power
+        name: "Power"
+        description: "Current charging or discharging power."
+        role: battery_power
+        selector:
+          entity:
+            domain: sensor
+            device_class: power
+
+      - id: energy_charged
+        name: "Energy Charged"
+        description: "Total energy stored into the battery."
+        role: battery_charge
+        selector:
+          entity:
+            domain: sensor
+            device_class: energy
+
+      - id: energy_discharged
+        name: "Energy Discharged"
+        description: "Total energy drawn from the battery."
+        role: battery_discharge
+        selector:
+          entity:
+            domain: sensor
+            device_class: energy
+
+      - id: temperature
+        name: "Temperature"
+        description: "Internal battery temperature."
+        selector:
+          entity:
+            domain: sensor
+            device_class: temperature
+
+      - id: capacity
+        name: "Capacity"
+        description: "Usable battery capacity in kWh, entered as a fixed number."
+        role: battery_capacity
+        selector:
+          number:
+            min: 0
+            max: 500
+            step: 0.1
+            unit_of_measurement: "kWh"
+            mode: box
+
+  - id: gasmeter
+    name: "Gas Meter"
+    description: "Main gas utility meter."
+    category: utilities
+    sensors:
+      - id: consumption
+        name: "Gas Consumption"
+        description: "Total gas consumed."
+        role: gas
+        selector:
+          entity:
+            domain: sensor
+            device_class: gas
+
+      - id: price
+        name: "Gas Price"
+        description: "Price per m3: a price sensor, or a fixed number."
+        role: price_gas
+        selector:
+          entity:
+            domain: sensor
+
+  - id: watermeter
+    name: "Water Meter"
+    description: "Main water utility meter."
+    category: utilities
+    sensors:
+      - id: consumption
+        name: "Water Consumption"
+        description: "Total water consumed."
+        role: water
+        selector:
+          entity:
+            domain: sensor
+            device_class: water
+
+      - id: flow_rate
+        name: "Flow Rate"
+        description: "Current live water flow."
+        selector:
+          entity:
+            domain: sensor
+            device_class: volume_flow_rate
+
+  - id: electricitymeter
+    name: "Electricity Meter"
+    description: "Smart meter grid import and export."
+    category: utilities
+    sensors:
+      - id: power_import
+        name: "Power Import"
+        description: "Current power drawn from the grid."
+        role: grid_power_import
+        selector:
+          entity:
+            domain: sensor
+            device_class: power
+
+      - id: power_export
+        name: "Power Export"
+        description: "Current power fed back to the grid."
+        role: grid_power_export
+        selector:
+          entity:
+            domain: sensor
+            device_class: power
+
+      - id: energy_import
+        name: "Energy Import"
+        description: "Total energy imported from the grid."
+        role: grid_import
+        selector:
+          entity:
+            domain: sensor
+            device_class: energy
+
+      - id: energy_export
+        name: "Energy Export"
+        description: "Total energy exported to the grid."
+        role: grid_export
+        selector:
+          entity:
+            domain: sensor
+            device_class: energy
+
+      - id: price_import
+        name: "Import Price"
+        description: "Price per kWh imported: a price sensor, or a fixed number."
+        role: price_import
+        selector:
+          entity:
+            domain: sensor
+
+      - id: price_export
+        name: "Export Price"
+        description: "Compensation per kWh exported: a price sensor, or a fixed number."
+        role: price_export
+        selector:
+          entity:
+            domain: sensor
+
+      - id: grid_phases
+        name: "Grid Connection"
+        description: "Number of electrical phases on your main meter."
+        selector:
+          select:
+            mode: list
+            options:
+              - label: "1-Phase"
+                value: "1_phase"
+              - label: "3-Phase"
+                value: "3_phase"
+
+      - id: dynamic_tariff
+        name: "Dynamic Tariff"
+        description: "Enable if your electricity prices change hourly."
+        selector:
+          boolean: {}
+
+  - id: consumer_device
+    name: "Consumer Device"
+    description: "Generic appliances or smart plugs for tracking power consumption."
+    category: appliances
+    sensors:
+      - id: power
+        name: "Power"
+        description: "Live power draw."
+        role: device_power
+        selector:
+          entity:
+            domain: sensor
+            device_class: power
+
+      - id: energy
+        name: "Energy"
+        description: "Total energy consumed."
+        role: device_energy
+        selector:
+          entity:
+            domain: sensor
+            device_class: energy
+
+  - id: water_heater
+    name: "Water Heater"
+    description: "Electric water heater."
+    category: climate
+    sensors:
+      - id: power
+        name: "Power"
+        description: "Current electrical consumption."
+        role: device_power
+        selector:
+          entity:
+            domain: sensor
+            device_class: power
+
+      - id: energy
+        name: "Energy"
+        description: "Total electrical energy consumed."
+        role: device_energy
+        selector:
+          entity:
+            domain: sensor
+            device_class: energy
+
+      - id: water_temp
+        name: "Water Temperature"
+        description: "Temperature of the water in the tank."
+        selector:
+          entity:
+            domain: sensor
+            device_class: temperature
+
+      - id: tank_volume
+        name: "Tank Volume"
+        description: "Storage tank capacity in liters."
+        selector:
+          number:
+            min: 0
+            max: 1000
+            step: 5
+            unit_of_measurement: "L"
+            mode: box

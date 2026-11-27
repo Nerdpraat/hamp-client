@@ -1,8 +1,8 @@
 # Energy Hub ingest protocol, version 2
 
 A **client** pushes the readings of one site to the **server** over a single WebSocket. A client
-needs only a WebSocket library and JSON. Nothing in this document is specific to Home Assistant, so
-you can build your own client (any language) from it.
+needs only a WebSocket library and JSON. The catalogue uses native Home Assistant selector objects;
+other clients can interpret these objects without using Home Assistant.
 
 Shipped with this document:
 
@@ -44,7 +44,7 @@ client -> config           at any time: replaces the previous config
 * Unknown fields in any message MUST be ignored by both sides, so additive changes do not need a
   new version.
 * A client MUST refuse a `hello` whose `version` it does not know. The server speaks exactly one
-  version (2). A version 1 client therefore fails on the `hello`.
+  version (2).
 
 ## 3. Messages from the server
 
@@ -61,25 +61,35 @@ client -> config           at any time: replaces the previous config
     "category": "energy",
     "sensors": [
       {"id": "state_of_charge", "name": "State of Charge", "description": "Current battery percentage.",
-       "kind": "gauge", "unit": "%", "allow_fixed": false,
-       "selector": {"domain": ["sensor"], "device_class": ["battery"]}},
-      {"id": "energy_charged", "name": "Energy Charged", "description": "Total energy stored into the battery.",
-       "kind": "counter", "unit": "kWh", "allow_fixed": false,
-       "selector": {"domain": ["sensor"], "device_class": ["energy"]}}
+       "kind": "gauge", "unit": "%",
+       "selector": {"entity": {"domain": "sensor", "device_class": "battery"}}},
+      {"id": "capacity", "name": "Capacity", "description": "Usable battery capacity in kWh.",
+       "kind": "gauge", "unit": "kWh",
+       "selector": {"number": {"min": 0, "max": 100, "step": 0.5, "mode": "box"}}},
+      {"id": "reserve", "name": "Reserve", "description": "Minimum reserve percentage.",
+       "kind": "gauge", "unit": "%",
+       "selector": {"number": {"min": 0, "max": 100, "step": 1, "mode": "slider"}}},
+      {"id": "mode", "name": "Mode", "description": "Operating mode.",
+       "kind": "gauge", "unit": "",
+       "selector": {"select": {"options": ["auto", "manual"], "mode": "dropdown"}}},
+      {"id": "enabled", "name": "Enabled", "description": "Enable operation.",
+       "kind": "gauge", "unit": "", "selector": {"boolean": {}}}
     ]}
  ]}
 ```
 
-* `devices` is the **catalogue** from the server's `devices.yaml`. A client lets its user choose a
-  device type and then fill its sensor slots. Internal server details (such as how the dashboard
-  uses a sensor) are not sent.
+* `devices` is the server-owned **catalogue**, not the client's instance registration. Server
+  configuration supplies the catalogue; `devices.yaml` in this repository is only an example and
+  is not fetched by the client. A client lets its user choose a device type and fill its slots.
 * `kind`: `counter` is a cumulative meter that only increases (kWh, m3). `gauge` is an
-  instantaneous value (W, °C, %).
-* `unit`: the unit the server expects. **The client converts to it before sending.** An empty unit
-  means no conversion.
-* `selector`: a hint for building a picker. `domain` and `device_class` use Home Assistant's names.
-  Other clients MAY ignore it.
-* `allow_fixed`: the slot may be given a constant number instead of a source (used for prices).
+  instantaneous numeric value (W, °C, %).
+* `unit`: the unit the server expects for numeric readings. **The client converts entity readings
+  to it before sending.** An empty unit means no conversion.
+* `selector` is the native Home Assistant selector object, sent unchanged with its constraints and
+  mode. Supported types are `entity`, `number` (box or slider), `select`, and `boolean`. Clients
+  render the advertised type rather than inferring it from a description. Entity selectors register
+  an entity source; number, select and boolean selectors register a static source. Invalid or
+  unsupported selectors must be reported instead of producing a broken form or partial registration.
 * `server_time` (Unix seconds) lets a client notice clock skew.
 
 ### `ack`
@@ -95,8 +105,15 @@ client -> config           at any time: replaces the previous config
 
 * `unknown_keys` (at most 20) means the server does not know those keys. The client SHOULD send
   `config` again, at most once every 30 s.
-* `rejected` counts dropped items: not a finite number, unknown key, a timestamp more than 1 h old
-  or more than 60 s in the future, or a counter reading older than the previous one.
+* `rejected` counts dropped items: invalid value or selector constraint, unknown key, a timestamp
+  more than 1 h old or more than 60 s in the future, or an out-of-order timestamp.
+* The server MUST send exactly one `states` ACK for each well-formed `states` message (including
+  messages with individually rejected items), in receive order. There is no message ID:
+  clients MUST match ACKs to all sent `states` messages in order, including ordinary entity batches
+  and static updates.
+* A single-item static update is confirmed only by its own `accepted: 1`, `rejected: 0` ACK without
+  a rejection indication. An error instead of a states ACK, or connection loss before that ACK,
+  leaves delivery uncertain; do not let a later ACK confirm the wrong message.
 
 ### `error`
 
@@ -134,12 +151,10 @@ Replaces everything the server knew about this site.
    {"id": "battery-1", "device": "battery", "name": "Battery 1",
     "sensors": {
       "state_of_charge": {"source": "sensor.b1_soc"},
-      "power": {"source": "sensor.b1_power"},
-      "energy_charged": {"source": "sensor.b1_in"}}},
-   {"id": "electricity-meter", "device": "electricitymeter", "name": "Electricity Meter",
-    "sensors": {
-      "energy_import": {"source": "sensor.p1_import"},
-      "price_import": {"fixed": 0.25}}}
+      "capacity": {"source": "static"},
+      "reserve": {"source": "static"},
+      "mode": {"source": "static"},
+      "enabled": {"source": "static"}}}
  ]}
 ```
 
@@ -148,30 +163,53 @@ Replaces everything the server knew about this site.
   characters. A site may have any number of instances of one device type, up to
   `limits.max_instances` in total. Each instance has at least one sensor.
 * **Sensor entry.** The key is a sensor `id` of that device. The value is
-  `{"source": "<opaque string>"}` or, only when the slot has `allow_fixed`, `{"fixed": <number ≥ 0>}`.
-  `source` says where the value comes from (Home Assistant clients send the entity id). It is stored
-  but never shown in the dashboard. The same `source` may fill several sensors. A slot that has no
-  entry simply has no data.
+  `{"source": "<opaque string>"}`. For an entity selector, `source` identifies the entity (Home
+  Assistant clients send its entity ID). For a number, select, or boolean selector, use
+  `{"source": "static"}`: `static` is a reserved marker, not an entity ID. A static-only device
+  is valid. The value itself is sent in `states`, never in `config`; legacy `fixed` entries are not
+  part of this contract. The same entity source may fill several sensors. An omitted slot has no data.
 * `currency`: an ISO code of up to 8 characters, used to format costs.
 * **Effect.** Instances and sensors that were in the previous `config` but are missing from this
-  one are **deleted together with their stored history**. The `ack` lists what was removed.
+  one are **deleted together with their stored history**. The `ack` lists what was removed:
+  `removed.instances` are the ids of instances that are gone, `removed.sensors` the keys of sensors
+  that were taken out of instances that still exist (the sensors of a removed instance are not
+  repeated there).
 
 ### Keys
 
-Every sensor with a `source` gets the key **`<instance id>.<sensor id>`**, for example
-`battery-1.power`. The `states` message uses keys. Fixed values have no key.
+Every registered sensor, including a static sensor, gets the key **`<instance id>.<sensor id>`**,
+for example `battery-1.capacity`. The `states` message uses these keys.
 
 ### `states`
 
 ```json
 {"type": "states", "items": [
-  {"key": "battery-1.power", "ts": 1795805160.2, "value": -1234.5},
-  {"key": "electricity-meter.energy_import", "ts": 1795805160.2, "value": 1092.84}]}
+  {"key": "battery-1.state_of_charge", "ts": 1795805160.2, "value": 62.5}]}
 ```
 
-* `value` MUST be a finite JSON **number** (strings are rejected), in the sensor's catalogue unit.
+```json
+{"type": "states", "items": [
+  {"key": "battery-1.capacity", "ts": 1795805160.2, "value": 13.5}]}
+```
+
+```json
+{"type": "states", "items": [
+  {"key": "battery-1.mode", "ts": 1795805160.2, "value": "auto"}]}
+```
+
+```json
+{"type": "states", "items": [
+  {"key": "battery-1.enabled", "ts": 1795805160.2, "value": false}]}
+```
+
+* Entity readings MUST be finite JSON **numbers** in the sensor's catalogue unit. Static values
+  MUST be JSON numbers, strings, or booleans as appropriate to the selector: number, select, and
+  boolean respectively. Zero and false are values, not missing data. The server MUST validate the
+  value and advertised selector constraints (such as number range/step and select options).
+* A client sends a static value on initial submission or actual change, not in periodic snapshots.
+  Send each pending static value in its own single-item `states` message after the config ACK.
 * `ts` is Unix seconds (a float is fine) and optional; the server clock is used when it is missing.
-  Per key, timestamps MUST NOT go backwards.
+  Per key, timestamps MUST NOT go backwards. Retried updates need a valid current timestamp.
 
 ### `ping`
 
@@ -181,7 +219,7 @@ Every sensor with a `source` gets the key **`<instance id>.<sensor id>`**, for e
 
 ## 5. How the server stores values
 
-The server never keeps raw readings, only one bucket per key per minute.
+For entity readings, the server keeps one bucket per key per minute rather than raw readings.
 
 * **Counter:** the sum of the increases. The first reading has no increase. A fall to below 90% of
   the previous value is a meter reset, and the new value is the increase. A smaller fall is noise:
@@ -189,24 +227,35 @@ The server never keeps raw readings, only one bucket per key per minute.
   not counted, so an outage does not show up as one huge increase.
 * **Gauge:** minimum, average, maximum and last value.
 
+For static slots, the server persists the latest accepted typed value indefinitely without periodic
+refresh. Repeated delivery of the same value after an uncertain ACK must be safe.
+
 ## 6. Client guidance
 
-* **Throttle.** At most one reading per key every few seconds (5 s is a good default) and send only
-  the latest value. Skip unchanged values, **but send every key at least once per 60 s** so that
-  charts have no gaps.
+* **Throttle entity readings.** At most one reading per key every few seconds (5 s is a good
+  default) and send only the latest value. Skip unchanged values, but send every entity key at least
+  once per 60 s so that charts have no gaps. Static slots have no listeners or periodic snapshots.
 * **Reconnect.** Exponential backoff from 1 s to 60 s with jitter. Always send `config` first after
-  reconnecting.
-* **Offline buffer.** Keep a bounded buffer (for example the last 120 batches) and flush it in order
-  after the `config` ack. Counters are cumulative, so keeping only the latest value per key is also
-  acceptable.
+  reconnecting and wait for its ACK before sending pending values.
+* **Offline buffer.** Keep a bounded buffer for entity readings (for example the last 120 batches).
+  Persist the latest pending static value per key across reloads and reconnects, preserving zero and
+  false. Retry uncertain delivery, which can duplicate a value. Track all states ACKs in order and
+  clear a pending static value only when its own single-item ACK confirms acceptance; do not clear a
+  newer value when an older in-flight value is acknowledged. Surface rejected values rather than
+  retrying them indefinitely.
+* **Registration safety.** Replacement config deletes omitted history. Preserve unrelated mappings;
+  do not send a partial config when a catalogue or saved mapping cannot be interpreted. Cache the
+  last valid catalogue for offline configuration; if none is available, report it unavailable.
 * **Never** send readings for a key that was not declared in `config`.
 
 ## 7. Versioning
 
-Additive changes (new optional fields, new catalogue entries, new error codes) keep `version: 2`.
-Anything else raises the version.
+This sandbox contract remains at `version: 2`; compatibility with earlier version 2 fixed-value
+messages is not required. Server and client changes must be deployed together. The corresponding
+server implementation and verification are separate work, not implied by these documents.
 
 ## 8. Checking a client or a server
 
-This repository does not include a reference client or server conformance checking tool. The
-schemas and example conversations can be used when implementing or checking a client or server.
+The schemas and example conversations can be used when implementing or checking a client or server.
+Schema validation alone cannot validate a value against the registered catalogue selector, or verify
+ACK order and persistence; those require server behavior tests.

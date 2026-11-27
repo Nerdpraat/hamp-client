@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://energy-hub.invalid/protocol/v2/ack.schema.json",
   "title": "ack (server to client)",
+  "description": "States ACKs are emitted in states-message receive order; accepted and rejected count items in the corresponding message.",
   "type": "object",
   "required": ["type", "for"],
   "properties": {"type": {"const": "ack"}},
