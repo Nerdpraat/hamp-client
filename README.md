@@ -51,7 +51,8 @@ catalogue comes from the server's `hello` message.
 
 ## Devices
 
-The device menu is empty on first setup. Add each instance you want to share.
+Submit saves the connection after validation. Open **Configure** on the integration
+entry to add each device instance you want to share.
 
 - Pick a device type from the server catalogue.
 - Add multiple instances of the same type.
@@ -83,8 +84,9 @@ Opening the options menu reconnects the live client once, reads the fresh
 opening a second socket, which the server would treat as a replacement and
 close with code `4000`.
 
-The menu supports add, edit, remove, and finish. The catalogue cannot be
-fetched over HTTP; it only exists in the WebSocket `hello`.
+Submit saves the device you added, edited, or removed and closes the dialog.
+Reopen **Configure** for another change. The catalogue cannot be fetched over
+HTTP; it only exists in the WebSocket `hello`.
 
 ## Updates
 

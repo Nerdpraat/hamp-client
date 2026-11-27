@@ -87,7 +87,8 @@ class DeviceManagementMixin:
             options.append("edit_device")
         if self._devices:
             options.append("remove_device")
-        options.append("finish")
+        if not options:
+            return self.async_abort(reason="no_devices")
         return self.async_show_menu(step_id="device_menu", menu_options=options)
 
     async def async_step_add_device(self, user_input: dict[str, Any] | None = None) -> FlowResult:
@@ -131,7 +132,7 @@ class DeviceManagementMixin:
         """Pick a device instance to remove."""
         if user_input is not None:
             self._devices = [d for d in self._devices if d["instance_id"] != user_input["instance_id"]]
-            return await self.async_step_device_menu()
+            return self._save_devices()
 
         return self.async_show_form(
             step_id="remove_device", data_schema=self._instance_schema(known_only=False)
@@ -162,9 +163,7 @@ class DeviceManagementMixin:
                 ]
             else:
                 self._devices.append(record_data)
-            self._editing_id = None
-            self._device_type = None
-            return await self.async_step_device_menu()
+            return self._save_devices()
 
         existing = record["sensors"] if record else {}
         schema: dict[Any, Any] = {
@@ -189,23 +188,16 @@ class DeviceManagementMixin:
             },
         )
 
-    async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        """Save the configuration."""
-        return await self._async_save()
-
-    async def _async_save(self) -> FlowResult:
+    def _save_devices(self) -> FlowResult:
         """Persist the devices."""
         raise NotImplementedError
 
 
-class HAMultiplayerClientConfigFlow(DeviceManagementMixin, ConfigFlow, domain=DOMAIN):
+class HAMultiplayerClientConfigFlow(ConfigFlow, domain=DOMAIN):
     """HA Multiplayer Client config flow."""
 
     VERSION = 1
 
-    _url: str
-    _api_key: str
-    _site_name: str
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Handle a flow initiated by the user."""
@@ -227,12 +219,10 @@ class HAMultiplayerClientConfigFlow(DeviceManagementMixin, ConfigFlow, domain=DO
             else:
                 await self.async_set_unique_id(url)
                 self._abort_if_unique_id_configured()
-                self._url = url
-                self._api_key = api_key
-                self._site_name = hello.get("site", {}).get("name", "")
-                self._catalog = hello["devices"]
-                self._devices = []
-                return await self.async_step_device_menu()
+                return self.async_create_entry(
+                    title=hello.get("site", {}).get("name") or DEFAULT_TITLE,
+                    data={CONF_URL: url, CONF_API_KEY: api_key, CONF_DEVICES: []},
+                )
 
         return self.async_show_form(
             step_id="user",
@@ -243,17 +233,6 @@ class HAMultiplayerClientConfigFlow(DeviceManagementMixin, ConfigFlow, domain=DO
                 }
             ),
             errors=errors,
-        )
-
-    async def _async_save(self) -> FlowResult:
-        """Create the config entry."""
-        return self.async_create_entry(
-            title=self._site_name or DEFAULT_TITLE,
-            data={
-                CONF_URL: self._url,
-                CONF_API_KEY: self._api_key,
-                CONF_DEVICES: self._devices,
-            },
         )
 
     @staticmethod
@@ -289,7 +268,7 @@ class HAMultiplayerClientOptionsFlowHandler(DeviceManagementMixin, OptionsFlowWi
         self._devices = list(data.get(CONF_DEVICES, []))
         return await self.async_step_device_menu()
 
-    async def _async_save(self) -> FlowResult:
+    def _save_devices(self) -> FlowResult:
         """Store the devices as options."""
         return self.async_create_entry(
             title="",

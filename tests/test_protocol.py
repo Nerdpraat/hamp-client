@@ -3,7 +3,7 @@
 import asyncio
 import json
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -123,6 +123,30 @@ def test_hello_validation_on_both_paths(raw, error, message):
     if raw == "not json":
         assert str(probe_error.value) == "Server did not send a JSON hello"
         assert str(manager_error.value) == "Server did not send JSON"
+
+
+def test_device_changes_save_on_submit():
+    from custom_components.ha_multiplayer_client.config_flow import (
+        HAMultiplayerClientOptionsFlowHandler,
+    )
+
+    flow = object.__new__(HAMultiplayerClientOptionsFlowHandler)
+    flow.async_create_entry = Mock(side_effect=lambda **kwargs: kwargs)
+    flow._catalog = CATALOG
+    flow._devices = []
+    flow._device_type = "watermeter"
+    flow._editing_id = None
+
+    result = asyncio.run(flow.async_step_configure_device({"consumption": "sensor.main"}))
+    assert result["data"]["devices"][0]["sensors"] == {"consumption": "sensor.main"}
+
+    flow._editing_id = "watermeter_1"
+    flow._device_type = "watermeter"
+    result = asyncio.run(flow.async_step_configure_device({"name": "Main"}))
+    assert result["data"]["devices"][0]["name"] == "Main"
+
+    result = asyncio.run(flow.async_step_remove_device({"instance_id": "watermeter_1"}))
+    assert result["data"]["devices"] == []
 
 
 def test_valid_hello_on_both_paths():
