@@ -63,9 +63,10 @@ client -> config           at any time: replaces the previous config
       {"id": "state_of_charge", "name": "State of Charge", "description": "Current battery percentage.",
        "kind": "gauge", "unit": "%",
        "selector": {"entity": {"domain": "sensor", "device_class": "battery"}}},
-      {"id": "capacity", "name": "Capacity", "description": "Usable battery capacity in kWh.",
-       "kind": "gauge", "unit": "kWh",
-       "selector": {"number": {"min": 0, "max": 100, "step": 0.5, "mode": "box"}}},
+      {"id": "capacity", "name": "Capacity", "description": "Usable battery capacity in Wh.",
+       "kind": "gauge", "unit": "Wh",
+       "selector": {"number": {"min": 0, "max": 100000, "step": 0.1,
+                               "unit_of_measurement": "Wh", "mode": "box"}}},
       {"id": "reserve", "name": "Reserve", "description": "Minimum reserve percentage.",
        "kind": "gauge", "unit": "%",
        "selector": {"number": {"min": 0, "max": 100, "step": 1, "mode": "slider"}}},
@@ -189,7 +190,7 @@ for example `battery-1.capacity`. The `states` message uses these keys.
 
 ```json
 {"type": "states", "items": [
-  {"key": "battery-1.capacity", "ts": 1795805160.2, "value": 13.5}]}
+  {"key": "battery-1.capacity", "ts": 1795805160.2, "value": 13500}]}
 ```
 
 ```json

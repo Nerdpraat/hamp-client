@@ -13,8 +13,9 @@
          "sensors": [
            {"id": "power", "name": "Power", "description": "Charging or discharging power.",
             "kind": "gauge", "unit": "W", "selector": {"entity": {"domain": "sensor", "device_class": "power"}}},
-           {"id": "capacity", "name": "Capacity", "description": "Usable capacity.",
-            "kind": "gauge", "unit": "kWh", "selector": {"number": {"min": 0, "max": 100, "step": 0.5, "mode": "box"}}},
+           {"id": "capacity", "name": "Capacity", "description": "Usable capacity in Wh.",
+            "kind": "gauge", "unit": "Wh", "selector": {"number": {"min": 0, "max": 100000, "step": 0.1,
+                                                                    "unit_of_measurement": "Wh", "mode": "box"}}},
            {"id": "reserve", "name": "Reserve", "description": "Minimum reserve.",
             "kind": "gauge", "unit": "%", "selector": {"number": {"min": 0, "max": 100, "step": 1, "mode": "slider"}}},
            {"id": "mode", "name": "Mode", "description": "Operating mode.",
@@ -36,7 +37,7 @@
     {"direction": "client->server", "message": {
       "type": "states", "items": [{"key": "battery-1.power", "ts": 1795805161.0, "value": -1234.5}]}},
     {"direction": "client->server", "message": {
-      "type": "states", "items": [{"key": "battery-1.capacity", "ts": 1795805161.0, "value": 13.5}]}},
+      "type": "states", "items": [{"key": "battery-1.capacity", "ts": 1795805161.0, "value": 13500}]}},
     {"direction": "server->client", "note": "ACKs follow states receive order: this acknowledges power, not capacity.",
      "message": {"type": "ack", "for": "states", "accepted": 1, "rejected": 0}},
     {"direction": "server->client", "message": {"type": "ack", "for": "states", "accepted": 1, "rejected": 0}},
